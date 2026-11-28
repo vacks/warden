@@ -37,6 +37,9 @@ pub use stream::NewStream;
 pub const TRANSACTION_FLAG_REQUEST_BODY: i32 = 1 << 30;
 pub const TRANSACTION_FLAG_RESPONSE_BODY: i32 = 1 << 29;
 
+/// Session advisory lock held while applying migrations.
+const MIGRATION_LOCK_ID: i64 = 924372;
+
 /// Serialises body file writes against retention GC so a content-addressed
 /// object cannot be deleted between the reference check and a new row insert.
 pub static BODY_FILE_LOCK: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
@@ -89,6 +92,26 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> anyhow::Result<()> {
+        // Serialise schema changes across processes and across concurrent test
+        // tasks. Without this, two runners can both observe a migration as
+        // unapplied and race on the same CREATE TABLE.
+        let mut conn = self.pool.acquire().await?;
+        sqlx::query("SELECT pg_advisory_lock($1)")
+            .bind(MIGRATION_LOCK_ID)
+            .execute(&mut *conn)
+            .await?;
+        let result = self.migrate_locked(&mut conn).await;
+        if let Err(error) = sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(MIGRATION_LOCK_ID)
+            .execute(&mut *conn)
+            .await
+        {
+            tracing::warn!(%error, "failed to release migration advisory lock");
+        }
+        result
+    }
+
+    async fn migrate_locked(&self, conn: &mut PgConnection) -> anyhow::Result<()> {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS _warden_migrations (
                 version BIGINT PRIMARY KEY,
@@ -96,7 +119,7 @@ impl Store {
                 applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )",
         )
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?;
 
         let mut migrations = Vec::new();
@@ -124,7 +147,7 @@ impl Store {
                 "SELECT version FROM _warden_migrations WHERE version = $1",
             )
             .bind(version)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *conn)
             .await?;
             if applied.is_some() {
                 continue;
@@ -132,7 +155,7 @@ impl Store {
 
             tracing::info!(version, file = %file_name, "applying migration");
             let sql = fs::read_to_string(&path)?;
-            let mut tx = self.pool.begin().await?;
+            let mut tx = conn.begin().await?;
             sqlx::raw_sql(&sql).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO _warden_migrations (version, name) VALUES ($1, $2)")
                 .bind(version)

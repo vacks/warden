@@ -2,13 +2,19 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 
 use chrono::{Duration, Utc};
+use tokio::sync::{Mutex, MutexGuard};
 use uuid::Uuid;
 use warden_store::{
     CaptureBatch, CursorDirection, NewBody, NewTransaction, QueryCursor, Store, TrafficQuery,
 };
 
-async fn test_store() -> Option<Store> {
+/// The integration tests share one database and truncate the same tables, so
+/// they must not run concurrently with each other.
+static TEST_DB_LOCK: Mutex<()> = Mutex::const_new(());
+
+async fn test_store() -> Option<(Store, MutexGuard<'static, ()>)> {
     let url = std::env::var("WARDEN_TEST_DATABASE_URL").ok()?;
+    let guard = TEST_DB_LOCK.lock().await;
     let store = Store::connect(
         &url,
         4,
@@ -18,7 +24,7 @@ async fn test_store() -> Option<Store> {
     .expect("connect test database");
     store.migrate().await.expect("run migrations");
     store.ensure_partitions(2).await.expect("ensure partitions");
-    Some(store)
+    Some((store, guard))
 }
 
 fn transaction(ts: chrono::DateTime<Utc>, host: &str) -> NewTransaction {
@@ -48,7 +54,7 @@ fn transaction(ts: chrono::DateTime<Utc>, host: &str) -> NewTransaction {
 
 #[tokio::test]
 async fn keyset_pagination_and_shared_body_retention() {
-    let Some(store) = test_store().await else {
+    let Some((store, _guard)) = test_store().await else {
         eprintln!("WARDEN_TEST_DATABASE_URL not set; skipping PostgreSQL integration test");
         return;
     };
@@ -191,7 +197,7 @@ async fn keyset_pagination_and_shared_body_retention() {
 
 #[tokio::test]
 async fn capture_and_body_replay_are_idempotent() {
-    let Some(store) = test_store().await else {
+    let Some((store, _guard)) = test_store().await else {
         eprintln!("WARDEN_TEST_DATABASE_URL not set; skipping PostgreSQL integration test");
         return;
     };
@@ -270,7 +276,7 @@ async fn capture_and_body_replay_are_idempotent() {
 
 #[tokio::test]
 async fn body_copy_batch_and_replay_are_idempotent() {
-    let Some(store) = test_store().await else {
+    let Some((store, _guard)) = test_store().await else {
         eprintln!("WARDEN_TEST_DATABASE_URL not set; skipping PostgreSQL integration test");
         return;
     };

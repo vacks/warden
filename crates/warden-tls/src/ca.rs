@@ -6,7 +6,7 @@ use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use chrono::{DateTime, Utc};
-use rand::RngCore;
+use getrandom::fill;
 use serde::Serialize;
 use warden_core::CaConfig;
 use warden_store::{CaRow, HostCertRow, NewCa, NewHostCert, Store};
@@ -654,7 +654,7 @@ impl KeyCipher {
 
     fn encrypt(&self, plaintext: &[u8]) -> anyhow::Result<Vec<u8>> {
         let mut nonce = [0u8; 24];
-        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        fill(&mut nonce).expect("OS random source failed");
         let ciphertext = self
             .cipher
             .encrypt(XNonce::from_slice(&nonce), plaintext)
@@ -692,7 +692,7 @@ fn load_master_key(path: &Path) -> anyhow::Result<[u8; 32]> {
                 std::fs::create_dir_all(parent)?;
             }
             let mut key = [0u8; 32];
-            rand::rngs::OsRng.fill_bytes(&mut key);
+            fill(&mut key).expect("OS random source failed");
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create_new(true);
             #[cfg(unix)]

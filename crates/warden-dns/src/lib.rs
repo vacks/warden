@@ -10,13 +10,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use hickory_proto::op::{Message, MessageType, OpCode, ResponseCode};
+use hickory_proto::op::{Message, OpCode, ResponseCode};
 use hickory_proto::rr::rdata::{A, AAAA};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
-use hickory_proto::xfer::Protocol;
-use hickory_resolver::config::{NameServerConfig, NameServerConfigGroup, ResolverConfig};
-use hickory_resolver::name_server::TokioConnectionProvider;
-use hickory_resolver::{ResolveError, TokioResolver};
+use hickory_resolver::TokioResolver;
+use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+use hickory_resolver::net::NetError;
+use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use ipnet::IpNet;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -539,7 +539,7 @@ impl DnsResolver {
             built_at: Mutex::new(Instant::now()),
             system: TokioResolver::builder_tokio()
                 .ok()
-                .map(|builder| builder.build()),
+                .and_then(|builder| builder.build().ok()),
         })
     }
 
@@ -553,7 +553,8 @@ impl DnsResolver {
                         label: "system".to_string(),
                         resolver: TokioResolver::builder_tokio()
                             .expect("system resolver")
-                            .build(),
+                            .build()
+                            .expect("system resolver"),
                     }],
                     DnsSettings::from_config(&self.config),
                     0,
@@ -574,7 +575,7 @@ impl DnsResolver {
         let mut result = Vec::new();
         for lookup in [a, aaaa].into_iter().flatten() {
             for record in lookup.records {
-                match record.data() {
+                match record.data {
                     RData::A(address) => result.push(IpAddr::V4(address.0)),
                     RData::AAAA(address) => result.push(IpAddr::V6(address.0)),
                     _ => {}
@@ -660,7 +661,7 @@ impl DnsResolver {
         }
     }
 
-    async fn lookup(&self, qname: &str, qtype: u16) -> Result<LookupResult, ResolveError> {
+    async fn lookup(&self, qname: &str, qtype: u16) -> anyhow::Result<LookupResult> {
         loop {
             let key = (qname.to_string(), qtype);
             let now = Instant::now();
@@ -679,7 +680,7 @@ impl DnsResolver {
                         let remaining = entry.expires.duration_since(now).as_secs().max(1) as u32;
                         let mut records = entry.records.clone();
                         for record in &mut records {
-                            record.set_ttl(remaining.min(record.ttl().max(1)));
+                            record.ttl = remaining.min(record.ttl.max(1));
                         }
                         return Ok(LookupResult {
                             records,
@@ -728,7 +729,7 @@ impl DnsResolver {
         qname: &str,
         qtype: u16,
         key: &(String, u16),
-    ) -> Result<LookupResult, ResolveError> {
+    ) -> anyhow::Result<LookupResult> {
         let runtime = self.runtime();
         let generation = runtime.generation;
         let name = Name::from_utf8(qname)?;
@@ -738,15 +739,15 @@ impl DnsResolver {
             Ok(value) => value,
             Err(error)
                 if runtime.settings.fail_open
-                    && !error.is_nx_domain()
-                    && !error.is_no_records_found() =>
+                    && !is_nx_domain(&error)
+                    && !is_no_records_found(&error) =>
             {
                 match self.system_lookup(name, record_type).await {
                     Ok(value) => value,
                     Err(_) => return Err(error),
                 }
             }
-            Err(error) if error.is_nx_domain() => {
+            Err(error) if is_nx_domain(&error) => {
                 self.cache_negative(
                     key,
                     NegativeKind::NxDomain,
@@ -761,7 +762,7 @@ impl DnsResolver {
                     negative: Some(NegativeKind::NxDomain),
                 });
             }
-            Err(error) if error.is_no_records_found() => {
+            Err(error) if is_no_records_found(&error) => {
                 self.cache_negative(
                     key,
                     NegativeKind::NoRecords,
@@ -782,7 +783,7 @@ impl DnsResolver {
         let now = Instant::now();
         let ttl = records
             .iter()
-            .map(|record| record.ttl())
+            .map(|record| record.ttl)
             .min()
             .unwrap_or(30)
             .max(runtime.settings.cache_min_ttl_secs)
@@ -860,15 +861,15 @@ impl DnsResolver {
         &self,
         name: Name,
         record_type: RecordType,
-    ) -> Result<(Vec<Record>, String), ResolveError> {
+    ) -> anyhow::Result<(Vec<Record>, String)> {
         let Some(resolver) = &self.system else {
-            return Err(ResolveError::from("system resolver unavailable"));
+            return Err(anyhow::anyhow!("system resolver unavailable"));
         };
         let lookup =
             tokio::time::timeout(Duration::from_secs(8), resolver.lookup(name, record_type))
                 .await
-                .map_err(|_| ResolveError::from("system DNS timeout"))??;
-        Ok((lookup.records().to_vec(), "system_fallback".to_string()))
+                .map_err(|_| anyhow::anyhow!("system DNS timeout"))??;
+        Ok((lookup.answers().to_vec(), "system_fallback".to_string()))
     }
 }
 
@@ -1092,10 +1093,10 @@ impl DnsInner {
         let started = Instant::now();
         let started_at = Utc::now();
 
-        if request.op_code() != OpCode::Query {
+        if request.metadata.op_code != OpCode::Query {
             return (error_response(request, ResponseCode::NotImp), None);
         }
-        let Some(query) = request.queries().first() else {
+        let Some(query) = request.queries.first() else {
             return (error_response(request, ResponseCode::FormErr), None);
         };
 
@@ -1224,10 +1225,10 @@ impl DnsInner {
                             response.add_answers(result.records);
                         }
                     }
-                    Err(error) if error.is_nx_domain() => {
+                    Err(error) if is_nx_domain(&error) => {
                         rcode = ResponseCode::NXDomain;
                     }
-                    Err(error) if error.is_no_records_found() => {
+                    Err(error) if is_no_records_found(&error) => {
                         // NODATA
                     }
                     Err(error) => {
@@ -1239,8 +1240,8 @@ impl DnsInner {
             }
         }
 
-        response.set_response_code(rcode);
-        response.set_recursion_available(true);
+        response.metadata.response_code = rcode;
+        response.metadata.recursion_available = true;
         let answer_values = records_json(&response);
         if !answer_values.is_empty() {
             answers_json = Some(Value::Array(answer_values));
@@ -1402,18 +1403,13 @@ async fn handle_tcp_connection(inner: Arc<DnsInner>, mut stream: TcpStream, peer
 }
 
 fn base_response(request: &Message, rcode: ResponseCode) -> Message {
-    let mut response = Message::new();
-    response.set_id(request.id());
-    response.set_message_type(MessageType::Response);
-    response.set_op_code(request.op_code());
-    response.set_recursion_desired(request.recursion_desired());
-    response.set_recursion_available(true);
-    response.set_response_code(rcode);
-    for query in request.queries() {
-        response.add_query(query.clone());
-    }
-    if let Some(edns) = request.extensions() {
-        response.set_edns(edns.clone());
+    let mut response = Message::response(request.metadata.id, request.metadata.op_code);
+    response.metadata.recursion_desired = request.metadata.recursion_desired;
+    response.metadata.recursion_available = true;
+    response.metadata.response_code = rcode;
+    response.add_queries(request.queries.iter().cloned());
+    if let Some(edns) = request.edns.clone() {
+        response.set_edns(edns);
     }
     response
 }
@@ -1424,9 +1420,9 @@ fn error_response(request: &Message, rcode: ResponseCode) -> Message {
 
 fn records_json(message: &Message) -> Vec<Value> {
     message
-        .answers()
+        .answers
         .iter()
-        .map(|record| match &record.data() {
+        .map(|record| match &record.data {
             RData::A(address) => Value::String(address.0.to_string()),
             RData::AAAA(address) => Value::String(address.0.to_string()),
             RData::CNAME(name) => Value::String(name.to_ascii()),
@@ -1638,7 +1634,7 @@ async fn build_resolvers(
         builder.options_mut().cache_size = 0;
         return Ok(vec![UpstreamResolver {
             label: "system".to_string(),
-            resolver: builder.build(),
+            resolver: builder.build()?,
         }]);
     }
 
@@ -1648,7 +1644,9 @@ async fn build_resolvers(
             Ok(mut servers) if !servers.is_empty() => {
                 if let Some(ip) = egress_ip {
                     for server in &mut servers {
-                        server.bind_addr = Some(SocketAddr::new(ip, 0));
+                        for connection in &mut server.connections {
+                            connection.bind_addr = Some(SocketAddr::new(ip, 0));
+                        }
                     }
                 }
                 servers
@@ -1662,16 +1660,15 @@ async fn build_resolvers(
                 continue;
             }
         };
-        let group: NameServerConfigGroup = servers.into();
-        let resolver_config = ResolverConfig::from_parts(None, Vec::new(), group);
+        let resolver_config = ResolverConfig::from_name_servers(servers);
         let mut builder =
-            TokioResolver::builder_with_config(resolver_config, TokioConnectionProvider::default());
+            TokioResolver::builder_with_config(resolver_config, TokioRuntimeProvider::default());
         // Warden keeps its own TTL-aware cache; per-resolver caches would hide
         // the winning upstream's real latency and complicate invalidation.
         builder.options_mut().cache_size = 0;
         upstreams.push(UpstreamResolver {
             label: spec.clone(),
-            resolver: builder.build(),
+            resolver: builder.build()?,
         });
     }
     if upstreams.is_empty() {
@@ -1680,13 +1677,25 @@ async fn build_resolvers(
     Ok(upstreams)
 }
 
+fn is_nx_domain(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<NetError>()
+        .is_some_and(NetError::is_nx_domain)
+}
+
+fn is_no_records_found(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<NetError>()
+        .is_some_and(NetError::is_no_records_found)
+}
+
 async fn lookup_upstream(
     runtime: &DnsRuntime,
     name: Name,
     record_type: RecordType,
-) -> Result<(Vec<Record>, String), ResolveError> {
+) -> anyhow::Result<(Vec<Record>, String)> {
     if runtime.upstreams.is_empty() {
-        return Err(ResolveError::from("no DNS upstream configured"));
+        return Err(anyhow::anyhow!("no DNS upstream configured"));
     }
     if runtime.upstreams.len() == 1 {
         let upstream = &runtime.upstreams[0];
@@ -1695,8 +1704,8 @@ async fn lookup_upstream(
             upstream.resolver.lookup(name, record_type),
         )
         .await
-        .map_err(|_| ResolveError::from("DNS upstream timeout"))??;
-        return Ok((lookup.records().to_vec(), upstream.label.clone()));
+        .map_err(|_| anyhow::anyhow!("DNS upstream timeout"))??;
+        return Ok((lookup.answers().to_vec(), upstream.label.clone()));
     }
 
     match runtime.mode {
@@ -1712,8 +1721,8 @@ async fn lookup_upstream(
                         resolver.lookup(name, record_type),
                     )
                     .await
-                    .map_err(|_| ResolveError::from("DNS upstream timeout"))
-                    .and_then(|result| result);
+                    .map_err(|_| anyhow::anyhow!("DNS upstream timeout"))
+                    .and_then(|result| result.map_err(anyhow::Error::from));
                     (index, label, result)
                 });
             }
@@ -1722,11 +1731,11 @@ async fn lookup_upstream(
                 while let Some(joined) = tasks.join_next().await {
                     match joined {
                         Ok((_, label, Ok(lookup))) => {
-                            return Some((lookup.records().to_vec(), label));
+                            return Some((lookup.answers().to_vec(), label));
                         }
                         Ok((_, _, Err(error))) => last_error = Some(error),
                         Err(error) => {
-                            last_error = Some(ResolveError::from(format!(
+                            last_error = Some(anyhow::anyhow!(format!(
                                 "DNS upstream task failed: {error}"
                             )))
                         }
@@ -1735,9 +1744,9 @@ async fn lookup_upstream(
                 None
             })
             .await
-            .map_err(|_| ResolveError::from("DNS upstream timeout"))?;
+            .map_err(|_| anyhow::anyhow!("DNS upstream timeout"))?;
             winner.ok_or_else(|| {
-                last_error.unwrap_or_else(|| ResolveError::from("all DNS upstreams failed"))
+                last_error.unwrap_or_else(|| anyhow::anyhow!("all DNS upstreams failed"))
             })
         }
         UpstreamMode::LoadBalance => {
@@ -1753,13 +1762,13 @@ async fn lookup_upstream(
                 .await
                 {
                     Ok(Ok(lookup)) => {
-                        return Ok((lookup.records().to_vec(), upstream.label.clone()));
+                        return Ok((lookup.answers().to_vec(), upstream.label.clone()));
                     }
-                    Ok(Err(error)) => last_error = Some(error),
-                    Err(_) => last_error = Some(ResolveError::from("DNS upstream timeout")),
+                    Ok(Err(error)) => last_error = Some(anyhow::Error::from(error)),
+                    Err(_) => last_error = Some(anyhow::anyhow!("DNS upstream timeout")),
                 }
             }
-            Err(last_error.unwrap_or_else(|| ResolveError::from("all DNS upstreams failed")))
+            Err(last_error.unwrap_or_else(|| anyhow::anyhow!("all DNS upstreams failed")))
         }
         UpstreamMode::Sequential => {
             let mut last_error = None;
@@ -1771,13 +1780,13 @@ async fn lookup_upstream(
                 .await
                 {
                     Ok(Ok(lookup)) => {
-                        return Ok((lookup.records().to_vec(), upstream.label.clone()));
+                        return Ok((lookup.answers().to_vec(), upstream.label.clone()));
                     }
-                    Ok(Err(error)) => last_error = Some(error),
-                    Err(_) => last_error = Some(ResolveError::from("DNS upstream timeout")),
+                    Ok(Err(error)) => last_error = Some(anyhow::Error::from(error)),
+                    Err(_) => last_error = Some(anyhow::anyhow!("DNS upstream timeout")),
                 }
             }
-            Err(last_error.unwrap_or_else(|| ResolveError::from("all DNS upstreams failed")))
+            Err(last_error.unwrap_or_else(|| anyhow::anyhow!("all DNS upstreams failed")))
         }
     }
 }
@@ -1795,16 +1804,15 @@ async fn parse_upstream(spec: &str) -> anyhow::Result<Vec<NameServerConfig>> {
         };
         let (host, port) = split_host_port(hostport, 443)?;
         let ips = resolve_host(&host, port).await?;
-        let tls_name = host.clone();
+        let server_name: Arc<str> = Arc::from(host.as_str());
+        let path: Arc<str> = Arc::from(endpoint.as_str());
         return Ok(ips
             .into_iter()
-            .map(|ip| NameServerConfig {
-                socket_addr: SocketAddr::new(ip, port),
-                protocol: Protocol::Https,
-                tls_dns_name: Some(tls_name.clone()),
-                http_endpoint: Some(endpoint.clone()),
-                trust_negative_responses: true,
-                bind_addr: None,
+            .map(|ip| {
+                with_port(
+                    NameServerConfig::https(ip, server_name.clone(), Some(path.clone())),
+                    port,
+                )
             })
             .collect());
     }
@@ -1812,39 +1820,40 @@ async fn parse_upstream(spec: &str) -> anyhow::Result<Vec<NameServerConfig>> {
     if let Some(rest) = spec.strip_prefix("tls://") {
         let (host, port) = split_host_port(rest, 853)?;
         let ips = resolve_host(&host, port).await?;
+        let server_name: Arc<str> = Arc::from(host.as_str());
         return Ok(ips
             .into_iter()
-            .map(|ip| NameServerConfig {
-                socket_addr: SocketAddr::new(ip, port),
-                protocol: Protocol::Tls,
-                tls_dns_name: Some(host.clone()),
-                http_endpoint: None,
-                trust_negative_responses: true,
-                bind_addr: None,
-            })
+            .map(|ip| with_port(NameServerConfig::tls(ip, server_name.clone()), port))
             .collect());
     }
 
-    let (rest, protocol) = if let Some(rest) = spec.strip_prefix("tcp://") {
-        (rest, Protocol::Tcp)
+    let (rest, tcp) = if let Some(rest) = spec.strip_prefix("tcp://") {
+        (rest, true)
     } else if let Some(rest) = spec.strip_prefix("udp://") {
-        (rest, Protocol::Udp)
+        (rest, false)
     } else {
-        (spec, Protocol::Udp)
+        (spec, false)
     };
     let (host, port) = split_host_port(rest, 53)?;
     let ips = resolve_host(&host, port).await?;
     Ok(ips
         .into_iter()
-        .map(|ip| NameServerConfig {
-            socket_addr: SocketAddr::new(ip, port),
-            protocol,
-            tls_dns_name: None,
-            http_endpoint: None,
-            trust_negative_responses: true,
-            bind_addr: None,
+        .map(|ip| {
+            let server = if tcp {
+                NameServerConfig::tcp(ip)
+            } else {
+                NameServerConfig::udp(ip)
+            };
+            with_port(server, port)
         })
         .collect())
+}
+
+fn with_port(mut server: NameServerConfig, port: u16) -> NameServerConfig {
+    for connection in &mut server.connections {
+        connection.port = port;
+    }
+    server
 }
 
 fn split_host_port(value: &str, default_port: u16) -> anyhow::Result<(String, u16)> {

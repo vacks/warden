@@ -1,0 +1,15 @@
+[advisories]
+# libsqlite3-sys is present in Cargo.lock through sqlx's optional SQLite
+# backend, but Warden builds sqlx with the PostgreSQL backend only. It is not
+# compiled into the binary and the advisory is not reachable.
+ignore = [
+    "RUSTSEC-2026-0459",
+    # rsa 0.9.10 remains as an optional lockfile entry (the build uses rsa
+    # 0.10 directly); it is not present in the resolved dependency graph.
+    "RUSTSEC-2023-0071",
+    # Both crates are unmaintained, but there is no fixed replacement in the
+    # current RustSec database. They are kept until their upstream replacements
+    # are available.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2025-0134",
+]

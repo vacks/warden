@@ -359,7 +359,7 @@ pub fn parse_private_key(pem: &str) -> anyhow::Result<KeyPair> {
         PrivateKeyDer::Pkcs1(der) => {
             use rsa::pkcs1::DecodeRsaPrivateKey;
             use rsa::pkcs8::EncodePrivateKey;
-            let key = rsa::RsaPrivateKey::from_pkcs1_der(der.secret_pkcs1_der())
+            let key = rsa::PrivateKey::from_pkcs1_der(der.secret_pkcs1_der())
                 .context("invalid PKCS#1 RSA private key")?;
             let pkcs8 = key
                 .to_pkcs8_der()
@@ -431,8 +431,8 @@ pub fn generate_ca(
 
 fn generate_rsa_key(bits: usize) -> anyhow::Result<KeyPair> {
     use rsa::pkcs8::EncodePrivateKey;
-    let mut rng = rand::rngs::OsRng;
-    let key = rsa::RsaPrivateKey::new(&mut rng, bits).context("failed to generate RSA CA key")?;
+    let mut rng = getrandom::SysRng;
+    let key = rsa::PrivateKey::new(&mut rng, bits).context("failed to generate RSA CA key")?;
     let pkcs8 = key.to_pkcs8_der().context("failed to encode RSA CA key")?;
     KeyPair::from_pkcs8_der_and_sign_algo(
         &PrivatePkcs8KeyDer::from(pkcs8.as_bytes()),

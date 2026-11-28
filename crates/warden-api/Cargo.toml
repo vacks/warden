@@ -10,7 +10,7 @@ argon2.workspace = true
 base64.workspace = true
 chrono.workspace = true
 hex.workspace = true
-rand.workspace = true
+getrandom.workspace = true
 sha2.workspace = true
 warden-tls = { path = "../warden-tls" }
 warden-rules = { path = "../warden-rules" }

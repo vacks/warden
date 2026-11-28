@@ -1,0 +1,335 @@
+[
+  {
+    "name": "HTTP/1.1 small direct",
+    "url": "http://static:80/perf",
+    "proxy": "direct",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 3000
+    },
+    "bytes": 9000,
+    "mbps": 0.0,
+    "total": 3000,
+    "elapsed_s": 5.7,
+    "rps": 526.3,
+    "errors": 0,
+    "p50_ms": 57.82,
+    "p95_ms": 293.29,
+    "p99_ms": 461.34,
+    "avg_ms": 92.21,
+    "audit": {
+      "warden_capture_rows_total": 0.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 small explicit",
+    "url": "http://static:80/perf",
+    "proxy": "http://warden:8080",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 3000
+    },
+    "bytes": 9000,
+    "mbps": 0.0,
+    "total": 3000,
+    "elapsed_s": 5.912,
+    "rps": 507.4,
+    "errors": 0,
+    "p50_ms": 54.49,
+    "p95_ms": 310.97,
+    "p99_ms": 568.32,
+    "avg_ms": 95.47,
+    "audit": {
+      "warden_capture_rows_total": 3053.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 3000.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 small transparent",
+    "url": "http://warden:80/perf",
+    "proxy": "direct",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 3000
+    },
+    "bytes": 9000,
+    "mbps": 0.0,
+    "total": 3000,
+    "elapsed_s": 5.715,
+    "rps": 524.9,
+    "errors": 0,
+    "p50_ms": 57.47,
+    "p95_ms": 292.33,
+    "p99_ms": 451.04,
+    "avg_ms": 92.42,
+    "audit": {
+      "warden_capture_rows_total": 3050.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 3000.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 text inline",
+    "url": "http://static:80/perf.txt",
+    "proxy": "http://warden:8080",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 3000
+    },
+    "bytes": 9000,
+    "mbps": 0.0,
+    "total": 3000,
+    "elapsed_s": 5.898,
+    "rps": 508.7,
+    "errors": 0,
+    "p50_ms": 56.59,
+    "p95_ms": 322.4,
+    "p99_ms": 494.73,
+    "avg_ms": 95.52,
+    "audit": {
+      "warden_capture_rows_total": 3050.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 JSON",
+    "url": "http://origin:8080/json",
+    "proxy": "http://warden:8080",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 3000
+    },
+    "bytes": 84000,
+    "mbps": 0.01,
+    "total": 3000,
+    "elapsed_s": 5.949,
+    "rps": 504.3,
+    "errors": 0,
+    "p50_ms": 55.77,
+    "p95_ms": 307.99,
+    "p99_ms": 488.91,
+    "avg_ms": 95.98,
+    "audit": {
+      "warden_capture_rows_total": 3050.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 1 MiB direct",
+    "url": "http://origin:8080/large?size=1048576",
+    "proxy": "direct",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 100
+    },
+    "bytes": 104857600,
+    "mbps": 418.73,
+    "total": 100,
+    "elapsed_s": 0.239,
+    "rps": 418.7,
+    "errors": 0,
+    "p50_ms": 42.6,
+    "p95_ms": 73.37,
+    "p99_ms": 108.55,
+    "avg_ms": 44.34,
+    "audit": {
+      "warden_capture_rows_total": 0.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTP/1.1 1 MiB proxy",
+    "url": "http://origin:8080/large?size=1048576",
+    "proxy": "http://warden:8080",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 100
+    },
+    "bytes": 104857600,
+    "mbps": 473.38,
+    "total": 100,
+    "elapsed_s": 0.211,
+    "rps": 473.4,
+    "errors": 0,
+    "p50_ms": 39.93,
+    "p95_ms": 53.23,
+    "p99_ms": 76.49,
+    "avg_ms": 39.12,
+    "audit": {
+      "warden_capture_rows_total": 120.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 100.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTPS MITM HTTP/1.1",
+    "url": "https://www.example.com/",
+    "proxy": "http://warden:8080",
+    "http2": false,
+    "versions": [
+      "HTTP/1.1"
+    ],
+    "statuses": {
+      "200": 300
+    },
+    "bytes": 173100,
+    "mbps": 0.03,
+    "total": 300,
+    "elapsed_s": 5.8,
+    "rps": 51.7,
+    "errors": 0,
+    "p50_ms": 290.2,
+    "p95_ms": 1373.61,
+    "p99_ms": 1386.32,
+    "avg_ms": 375.98,
+    "audit": {
+      "warden_capture_rows_total": 320.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "HTTPS MITM HTTP/2",
+    "url": "https://www.example.com/",
+    "proxy": "http://warden:8080",
+    "http2": true,
+    "versions": [
+      "HTTP/2"
+    ],
+    "statuses": {
+      "200": 300
+    },
+    "bytes": 173100,
+    "mbps": 0.04,
+    "total": 300,
+    "elapsed_s": 4.25,
+    "rps": 70.6,
+    "errors": 0,
+    "p50_ms": 275.44,
+    "p95_ms": 417.8,
+    "p99_ms": 465.52,
+    "avg_ms": 279.35,
+    "audit": {
+      "warden_capture_rows_total": 320.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "WebSocket direct",
+    "url": "ws://origin:8080/ws",
+    "proxy": "direct",
+    "concurrency": 8,
+    "total": 800,
+    "elapsed_s": 0.054,
+    "rps": 14918.4,
+    "errors": 0,
+    "p50_ms": 0.29,
+    "p95_ms": 1.08,
+    "p99_ms": 1.69,
+    "avg_ms": 0.38,
+    "audit": {
+      "warden_capture_rows_total": 0.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "WebSocket proxy",
+    "url": "ws://origin:8080/ws",
+    "proxy": "http://warden:8080",
+    "concurrency": 8,
+    "total": 800,
+    "elapsed_s": 0.061,
+    "rps": 13009.5,
+    "errors": 0,
+    "p50_ms": 0.36,
+    "p95_ms": 1.05,
+    "p99_ms": 1.54,
+    "avg_ms": 0.45,
+    "audit": {
+      "warden_capture_rows_total": 8.0,
+      "warden_capture_dropped_total": 0,
+      "warden_capture_write_errors_total": 0,
+      "warden_body_stored_total": 0.0,
+      "warden_body_dropped_total": 0
+    }
+  },
+  {
+    "name": "DNS cached example.com",
+    "url": "192.168.117.7:5353 example.com A",
+    "proxy": "direct UDP",
+    "concurrency": 40,
+    "total": 2000,
+    "elapsed_s": 0.27,
+    "rps": 7409.7,
+    "errors": 0,
+    "p50_ms": 3.38,
+    "p95_ms": 10.71,
+    "p99_ms": 15.74,
+    "avg_ms": 4.24,
+    "qps": 7409.7
+  },
+  {
+    "name": "DNS unique example.com",
+    "url": "192.168.117.7:5353 perf-1794400841.example.com A",
+    "proxy": "direct UDP",
+    "concurrency": 40,
+    "total": 2000,
+    "elapsed_s": 0.265,
+    "rps": 7551.4,
+    "errors": 0,
+    "p50_ms": 3.73,
+    "p95_ms": 11.58,
+    "p99_ms": 15.69,
+    "avg_ms": 4.58,
+    "qps": 7551.4
+  }
+]

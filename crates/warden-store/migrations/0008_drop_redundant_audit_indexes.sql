@@ -1,0 +1,7 @@
+-- No-op on current schemas.
+--
+-- The old-looking child index names (transactions_<date>_host_idx and
+-- transaction_details_<date>_ts_idx) are partition children of the GIN trigram
+-- and partial inline-body indexes respectively. Dropping them by name would
+-- break the parent indexes, so only the clearly unused bodies indexes are
+-- removed (0007). This migration is kept to preserve version ordering.

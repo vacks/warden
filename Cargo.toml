@@ -1,0 +1,76 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/warden-core",
+    "crates/warden-live",
+    "crates/warden-telemetry",
+    "crates/warden-store",
+    "crates/warden-wal",
+    "crates/warden-tls",
+    "crates/warden-proxy",
+    "crates/warden-dns",
+    "crates/warden-rules",
+    "crates/warden-api",
+    "crates/warden-bin",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+
+[workspace.dependencies]
+anyhow = "1.0"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+axum = "0.8"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+    "chrono",
+    "json",
+    "ipnet",
+] }
+uuid = { version = "1.11", features = ["v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+config = { version = "0.15", default-features = false, features = ["toml"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.16", default-features = false }
+http = "1.2"
+bytes = "1.9"
+arc-swap = "1.7"
+async-trait = "0.1"
+moka = { version = "0.12", features = ["sync"] }
+# `asm` selects the aarch64 SHA-2 hardware backend; without it the crate
+# silently falls back to the portable software compressor on ARM NAS hosts.
+sha2 = { version = "0.10", features = ["asm"] }
+hex = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "logging", "webpki-tokio"] }
+rcgen = { version = "0.13", features = ["x509-parser"] }
+rustls-pemfile = "2"
+webpki-roots = "1"
+x509-parser = "0.16"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+rsa = { version = "0.9", features = ["sha2"] }
+idna = "1"
+time = "0.3"
+base64 = "0.22"
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+http-body-util = "0.1"
+ipnet = { version = "2.10", features = ["serde"] }
+regex = "1.11"
+aho-corasick = "1.1"
+argon2 = "0.5"
+rmp-serde = "1.3"

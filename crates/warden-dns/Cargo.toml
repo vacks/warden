@@ -1,0 +1,20 @@
+[package]
+name = "warden-dns"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+hickory-proto = "0.25"
+hickory-resolver = { version = "0.25", features = ["tokio", "https-ring", "tls-ring", "webpki-roots"] }
+ipnet.workspace = true
+metrics.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+warden-core = { path = "../warden-core" }
+warden-store = { path = "../warden-store" }

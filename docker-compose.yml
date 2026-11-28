@@ -1,0 +1,100 @@
+name: warden
+
+services:
+  postgres:
+    image: postgres:18.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-warden}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-warden}
+      POSTGRES_DB: ${POSTGRES_DB:-warden}
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-warden} -d ${POSTGRES_DB:-warden}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - warden_net
+
+  warden:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: warden:dev
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      WARDEN_CONFIG: /etc/warden/warden.toml
+      WARDEN_DATABASE__URL: postgres://${POSTGRES_USER:-warden}:${POSTGRES_PASSWORD:-warden}@postgres:5432/${POSTGRES_DB:-warden}?sslmode=disable
+      WARDEN_DATABASE__MIGRATIONS_DIR: /opt/warden/migrations
+      WARDEN_SERVER__DNS_LISTEN: 0.0.0.0:5353
+      WARDEN_AUTH__TRUSTED_PROXIES: ${WARDEN_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./config:/etc/warden:ro
+      - warden_data:/var/lib/warden
+    ports:
+      - "${WARDEN_ADMIN_BIND:-127.0.0.1}:8443:8443"
+      - "${WARDEN_HTTPS_BIND:-0.0.0.0}:443:443"
+      - "${WARDEN_HTTP_BIND:-0.0.0.0}:80:80"
+      - "${WARDEN_DNS_BIND:-0.0.0.0}:53:5353/udp"
+      - "${WARDEN_DNS_BIND:-0.0.0.0}:53:5353/tcp"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - warden_net
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8443/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    image: warden-web:dev
+    restart: unless-stopped
+    ports:
+      - "${WARDEN_WEB_BIND:-0.0.0.0}:3000:8080"
+    depends_on:
+      warden:
+        condition: service_healthy
+    networks:
+      - warden_net
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+
+networks:
+  warden_net:
+    driver: bridge
+
+volumes:
+  pg_data:
+  warden_data:

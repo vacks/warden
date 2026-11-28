@@ -1,0 +1,585 @@
+{
+  "info": {
+    "internet": true,
+    "version": "0.1.0",
+    "mode": "on_demand_proxy"
+  },
+  "results": [
+    {
+      "category": "api",
+      "name": "admin login + /auth/me",
+      "status": "PASS",
+      "detail": "admin session active",
+      "duration_ms": 2.7983050094917417
+    },
+    {
+      "category": "api",
+      "name": "wrong password rejected",
+      "status": "PASS",
+      "detail": "wrong password rejected",
+      "duration_ms": 49.13336900062859
+    },
+    {
+      "category": "api",
+      "name": "metrics requires auth",
+      "status": "PASS",
+      "detail": "metrics protected",
+      "duration_ms": 7.363994984189048
+    },
+    {
+      "category": "api",
+      "name": "metrics authenticated",
+      "status": "PASS",
+      "detail": "693 bytes, proxy counter present",
+      "duration_ms": 4.190145991742611
+    },
+    {
+      "category": "api",
+      "name": "system info",
+      "status": "PASS",
+      "detail": "version 0.1.0 mode on_demand_proxy",
+      "duration_ms": 0.7967120036482811
+    },
+    {
+      "category": "api",
+      "name": "admin audit entries",
+      "status": "PASS",
+      "detail": "100 entries",
+      "duration_ms": 5.1312750147189945
+    },
+    {
+      "category": "certificates",
+      "name": "CA DER download",
+      "status": "PASS",
+      "detail": "419 bytes",
+      "duration_ms": 0.7973790052346885
+    },
+    {
+      "category": "certificates",
+      "name": "secondary CA CRUD",
+      "status": "PASS",
+      "detail": "created and deleted inactive CA",
+      "duration_ms": 10.032758000306785
+    },
+    {
+      "category": "certificates",
+      "name": "host certificate upload/toggle/delete",
+      "status": "PASS",
+      "detail": "uploaded, listed, toggled, deleted",
+      "duration_ms": 47.893446986563504
+    },
+    {
+      "category": "rules",
+      "name": "rule CRUD",
+      "status": "PASS",
+      "detail": "create/update/delete",
+      "duration_ms": 12.008559016976506
+    },
+    {
+      "category": "rules",
+      "name": "invalid rules rejected",
+      "status": "PASS",
+      "detail": "empty match, bad regex, missing group rejected",
+      "duration_ms": 1.0532129963394254
+    },
+    {
+      "category": "rules",
+      "name": "object group validation",
+      "status": "PASS",
+      "detail": "duplicate/invalid rejected, CIDR normalized",
+      "duration_ms": 6.326614005956799
+    },
+    {
+      "category": "rules",
+      "name": "block response",
+      "status": "PASS",
+      "detail": "403 + configured body/content-type",
+      "duration_ms": 6.097697012592107
+    },
+    {
+      "category": "rules",
+      "name": "mock response",
+      "status": "PASS",
+      "detail": "201 JSON mock",
+      "duration_ms": 4.050479008583352
+    },
+    {
+      "category": "rules",
+      "name": "redirect",
+      "status": "PASS",
+      "detail": "302 location",
+      "duration_ms": 2.9377219907473773
+    },
+    {
+      "category": "rules",
+      "name": "header rewrite",
+      "status": "PASS",
+      "detail": "request/response headers rewritten",
+      "duration_ms": 4.348271992057562
+    },
+    {
+      "category": "rules",
+      "name": "stop=false merge",
+      "status": "PASS",
+      "detail": "stop=false merges ordered rewrite actions",
+      "duration_ms": 3.9991869998630136
+    },
+    {
+      "category": "rules",
+      "name": "request body rewrite",
+      "status": "PASS",
+      "detail": "whole request body replaced",
+      "duration_ms": 3.3656420127954334
+    },
+    {
+      "category": "rules",
+      "name": "response body rewrite",
+      "status": "PASS",
+      "detail": "whole response body replaced",
+      "duration_ms": 2.246844000183046
+    },
+    {
+      "category": "rules",
+      "name": "literal request replacement",
+      "status": "PASS",
+      "detail": "literal request replacement",
+      "duration_ms": 2.876222017221153
+    },
+    {
+      "category": "rules",
+      "name": "regex response replacement",
+      "status": "PASS",
+      "detail": "regex response replacement",
+      "duration_ms": 3.4943930222652853
+    },
+    {
+      "category": "rules",
+      "name": "gzip rewrite",
+      "status": "PASS",
+      "detail": "gzip decoded and rewritten",
+      "duration_ms": 4.03877001372166
+    },
+    {
+      "category": "rules",
+      "name": "response phase block",
+      "status": "PASS",
+      "detail": "response phase block",
+      "duration_ms": 1.9204679992981255
+    },
+    {
+      "category": "rules",
+      "name": "any mode",
+      "status": "PASS",
+      "detail": "any mode OR match",
+      "duration_ms": 1.5801330155227333
+    },
+    {
+      "category": "rules",
+      "name": "invert condition",
+      "status": "PASS",
+      "detail": "inverted header condition",
+      "duration_ms": 3.162348992191255
+    },
+    {
+      "category": "rules",
+      "name": "domain group",
+      "status": "PASS",
+      "detail": "domain group matched",
+      "duration_ms": 1.2154649884905666
+    },
+    {
+      "category": "rules",
+      "name": "wildcard semantics",
+      "status": "PASS",
+      "detail": "one/deep/inline wildcard semantics",
+      "duration_ms": 8.559209003578871
+    },
+    {
+      "category": "rules",
+      "name": "other condition types",
+      "status": "PASS",
+      "detail": "method/query/header/content/client/port/scheme/version",
+      "duration_ms": 11.228055984247476
+    },
+    {
+      "category": "mitm",
+      "name": "HTTPS allow",
+      "status": "PASS",
+      "detail": "HTTP HTTP/2, 577 bytes",
+      "duration_ms": 318.147746991599
+    },
+    {
+      "category": "mitm",
+      "name": "HTTPS block",
+      "status": "PASS",
+      "detail": "blocked after MITM",
+      "duration_ms": 11.536266014445573
+    },
+    {
+      "category": "mitm",
+      "name": "HTTPS mock",
+      "status": "PASS",
+      "detail": "mock without upstream",
+      "duration_ms": 4.341270978329703
+    },
+    {
+      "category": "mitm",
+      "name": "HTTPS response rewrite",
+      "status": "PASS",
+      "detail": "response body rewritten over TLS",
+      "duration_ms": 718.2519019988831
+    },
+    {
+      "category": "streams",
+      "name": "SSE streaming + audit",
+      "status": "PASS",
+      "detail": "6 SSE events + stream audit row",
+      "duration_ms": 497.77797400020063
+    },
+    {
+      "category": "streams",
+      "name": "WebSocket echo",
+      "status": "PASS",
+      "detail": "WebSocket echo through CONNECT relay",
+      "duration_ms": 7.59707999532111
+    },
+    {
+      "category": "streams",
+      "name": "SOCKS5 HTTP proxy",
+      "status": "PASS",
+      "detail": "HTTP through SOCKS5 CONNECT",
+      "duration_ms": 24.982249015010893
+    },
+    {
+      "category": "live",
+      "name": "recent transaction backfill",
+      "status": "PASS",
+      "detail": "5 recent rows",
+      "duration_ms": 4.055685974890366
+    },
+    {
+      "category": "live",
+      "name": "WebSocket lifecycle and pause/resume",
+      "status": "PASS",
+      "detail": "received/upstream/responding/done, pause/resume, timings",
+      "duration_ms": 1344.3446810124442
+    },
+    {
+      "category": "body",
+      "name": "request/response capture",
+      "status": "PASS",
+      "detail": "request/response bodies captured",
+      "duration_ms": 287.8168470051605
+    },
+    {
+      "category": "body",
+      "name": "gzip decode",
+      "status": "PASS",
+      "detail": "gzip preview decoded, decoded_size set",
+      "duration_ms": 230.07435200270265
+    },
+    {
+      "category": "body",
+      "name": "large body limits",
+      "status": "PASS",
+      "detail": "wire_size=3000000 preview=65536 chars truncated=False",
+      "duration_ms": 241.79349400219508
+    },
+    {
+      "category": "body",
+      "name": "binary body",
+      "status": "PASS",
+      "detail": "binary classified, no text preview",
+      "duration_ms": 230.08372701588087
+    },
+    {
+      "category": "dns",
+      "name": "block policy (wildcard apex+deep)",
+      "status": "PASS",
+      "detail": "NXDOMAIN for apex and deep subdomain",
+      "duration_ms": 6018.751994997729
+    },
+    {
+      "category": "dns",
+      "name": "redirect policy",
+      "status": "PASS",
+      "detail": "A -> 203.0.113.10",
+      "duration_ms": 6034.25265502301
+    },
+    {
+      "category": "dns",
+      "name": "proxy policy",
+      "status": "PASS",
+      "detail": "A -> 203.0.113.20, AAAA NODATA",
+      "duration_ms": 6025.6079039827455
+    },
+    {
+      "category": "dns",
+      "name": "*. one-level wildcard",
+      "status": "PASS",
+      "detail": "*. only one level",
+      "duration_ms": 6034.469823003747
+    },
+    {
+      "category": "dns",
+      "name": "**. apex+deep wildcard",
+      "status": "PASS",
+      "detail": "**. matches apex and any depth",
+      "duration_ms": 6021.963759994833
+    },
+    {
+      "category": "dns",
+      "name": "file-* inline wildcard",
+      "status": "PASS",
+      "detail": "file-*. matches inline prefix",
+      "duration_ms": 6035.399118991336
+    },
+    {
+      "category": "dns",
+      "name": "client CIDR condition",
+      "status": "PASS",
+      "detail": "client CIDR matched",
+      "duration_ms": 6017.546988994582
+    },
+    {
+      "category": "dns",
+      "name": "cache hit + audit",
+      "status": "PASS",
+      "detail": "2 audit rows, cache hit observed",
+      "duration_ms": 438.770721986657
+    },
+    {
+      "category": "dns",
+      "name": "ACL drops disallowed client",
+      "status": "PASS",
+      "detail": "non-allowed client dropped",
+      "duration_ms": 6837.895664008101
+    },
+    {
+      "category": "filters",
+      "name": "connection filters",
+      "status": "PASS",
+      "detail": "transport + partial IP filters",
+      "duration_ms": 9.397387009812519
+    },
+    {
+      "category": "filters",
+      "name": "stream filters",
+      "status": "PASS",
+      "detail": "stream protocol/host/status filters",
+      "duration_ms": 10.436430980917066
+    },
+    {
+      "category": "filters",
+      "name": "DNS audit filters",
+      "status": "PASS",
+      "detail": "DNS qtype/action/IP filters",
+      "duration_ms": 6.684259016765282
+    },
+    {
+      "category": "pagination",
+      "name": "traffic keyset pagination",
+      "status": "PASS",
+      "detail": "two keyset pages, no overlap",
+      "duration_ms": 4.093255003681406
+    },
+    {
+      "category": "pagination",
+      "name": "traffic newer pagination",
+      "status": "PASS",
+      "detail": "newer direction keeps adjacent row",
+      "duration_ms": 7.909510983154178
+    },
+    {
+      "category": "pagination",
+      "name": "DNS keyset pagination",
+      "status": "PASS",
+      "detail": "DNS keyset pagination",
+      "duration_ms": 3.8683800084982067
+    },
+    {
+      "category": "settings",
+      "name": "system settings round-trip",
+      "status": "PASS",
+      "detail": "system settings round-trip",
+      "duration_ms": 5.8151750126853585
+    },
+    {
+      "category": "settings",
+      "name": "retention round-trip",
+      "status": "PASS",
+      "detail": "retention round-trip",
+      "duration_ms": 4.683089005993679
+    },
+    {
+      "category": "settings",
+      "name": "DNS settings round-trip",
+      "status": "PASS",
+      "detail": "DNS settings round-trip",
+      "duration_ms": 5.152839992661029
+    },
+    {
+      "category": "settings",
+      "name": "escape mode round-trip",
+      "status": "PASS",
+      "detail": "relay and normal restored",
+      "duration_ms": 5.8694659965112805
+    },
+    {
+      "category": "settings",
+      "name": "egress check endpoint",
+      "status": "PASS",
+      "detail": "ok=False error=no egress_ip configured",
+      "duration_ms": 0.6138340104371309
+    },
+    {
+      "category": "performance",
+      "name": "HTTP proxy throughput",
+      "status": "PASS",
+      "detail": "515.7 req/s vs direct 541.3 req/s (95%), p95 305.14ms, errors 0",
+      "duration_ms": 0.00591602292843163
+    },
+    {
+      "category": "performance",
+      "name": "HTTP transparent proxy throughput",
+      "status": "PASS",
+      "detail": "537.9 req/s vs direct 541.3 req/s (99%), p95 279.45ms, errors 0",
+      "duration_ms": 0.0015410187188535929
+    },
+    {
+      "category": "performance",
+      "name": "DNS query throughput",
+      "status": "PASS",
+      "detail": "7164.0 qps, p95 9.94ms, errors 0",
+      "duration_ms": 83.87948901508935
+    },
+    {
+      "category": "performance",
+      "name": "HTTPS MITM throughput",
+      "status": "PASS",
+      "detail": "27.5 req/s, p95 1271.92ms, errors 0",
+      "duration_ms": 0.017583020962774754
+    }
+  ],
+  "performance": [
+    {
+      "url": "http://static:80/perf",
+      "proxy": "direct",
+      "total": 3000,
+      "concurrency": 50,
+      "elapsed_s": 5.542,
+      "rps": 541.3,
+      "errors": 0,
+      "p50_ms": 55.26,
+      "p95_ms": 285.66,
+      "p99_ms": 425.24,
+      "avg_ms": 89.52,
+      "name": "HTTP direct (nginx)"
+    },
+    {
+      "url": "http://static:80/perf",
+      "proxy": "http://warden:8080",
+      "total": 3000,
+      "concurrency": 50,
+      "elapsed_s": 5.817,
+      "rps": 515.7,
+      "errors": 0,
+      "p50_ms": 57.32,
+      "p95_ms": 305.14,
+      "p99_ms": 478.38,
+      "avg_ms": 94.28,
+      "name": "HTTP via Warden proxy (nginx)"
+    },
+    {
+      "url": "http://warden:80/perf",
+      "proxy": "direct",
+      "total": 3000,
+      "concurrency": 50,
+      "elapsed_s": 5.578,
+      "rps": 537.9,
+      "errors": 0,
+      "p50_ms": 56.48,
+      "p95_ms": 279.45,
+      "p99_ms": 417.14,
+      "avg_ms": 90.33,
+      "name": "HTTP via Warden transparent proxy (nginx)"
+    },
+    {
+      "name": "DNS cached lookup",
+      "url": "192.168.117.4:5353 example.com A",
+      "proxy": "direct UDP",
+      "total": 600,
+      "concurrency": 40,
+      "elapsed_s": 0.084,
+      "rps": 7164.0,
+      "errors": 0,
+      "p50_ms": 2.47,
+      "p95_ms": 9.94,
+      "p99_ms": 15.2,
+      "avg_ms": 3.41
+    },
+    {
+      "url": "https://www.example.com/",
+      "proxy": "http://warden:8080",
+      "total": 120,
+      "concurrency": 12,
+      "elapsed_s": 4.366,
+      "rps": 27.5,
+      "errors": 0,
+      "p50_ms": 268.72,
+      "p95_ms": 1271.92,
+      "p99_ms": 1276.1,
+      "avg_ms": 433.67,
+      "name": "HTTPS MITM via Warden"
+    }
+  ],
+  "inventory": {
+    "rules": [
+      "e2e-rule-merge-a",
+      "e2e-rule-merge-b",
+      "e2e-rule-block",
+      "e2e-rule-mock",
+      "e2e-rule-redirect",
+      "e2e-rule-rewrite-headers",
+      "e2e-rule-rewrite-response-headers",
+      "e2e-rule-rewrite-request-body",
+      "e2e-rule-rewrite-response-body",
+      "e2e-rule-regex-request",
+      "e2e-rule-regex-response",
+      "e2e-rule-gzip",
+      "e2e-rule-response-block",
+      "e2e-rule-any",
+      "e2e-rule-invert",
+      "e2e-rule-group",
+      "e2e-rule-wildcard-one",
+      "e2e-rule-wildcard-deep",
+      "e2e-rule-wildcard-inline",
+      "e2e-rule-method",
+      "e2e-rule-query",
+      "e2e-rule-header",
+      "e2e-rule-content-type",
+      "e2e-rule-client-ip",
+      "e2e-rule-port",
+      "e2e-rule-scheme",
+      "e2e-rule-version"
+    ],
+    "groups": [
+      "e2e-group-domain-origin"
+    ],
+    "dns_policies": [],
+    "ca": [
+      {
+        "id": "01a1b575-4e56-7ec3-bc9a-29a7d1266c57",
+        "name": "Warden E2E CA",
+        "kind": "root",
+        "source": "generated",
+        "key_type": "ecdsa-p256",
+        "has_private_key": true,
+        "is_active": true,
+        "not_before": "2026-11-06T10:02:06Z",
+        "not_after": "2027-11-07T10:02:06Z",
+        "created_at": "2026-11-07T10:02:06.294878Z"
+      }
+    ]
+  }
+}

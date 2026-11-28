@@ -1,0 +1,16 @@
+[package]
+name = "warden-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+brotli = "8"
+chrono.workspace = true
+flate2 = "1"
+serde.workspace = true
+serde_json.workspace = true
+config.workspace = true
+tracing.workspace = true
+ipnet.workspace = true

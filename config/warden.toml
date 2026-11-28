@@ -1,0 +1,116 @@
+# Warden development configuration.
+# Production deployments should copy this file and change the values.
+# All network addresses are placeholders; configure them per deployment.
+
+[deployment]
+# on_demand_proxy | unified_egress
+mode = "on_demand_proxy"
+# IP returned to clients for proxy domains (the client-facing address).
+# proxy_answer_ip = "172.30.0.2"
+# Source address for upstream sockets (the macvlan egress address).
+# egress_ip = "192.168.1.50"
+
+[server]
+api_listen = "0.0.0.0:8443"
+# proxy_listen = "0.0.0.0:443"
+# http_listen = "0.0.0.0:80"
+# dns_listen = "0.0.0.0:53"
+# socks5_listen = "0.0.0.0:1080"
+# http_proxy_listen = "0.0.0.0:8080"
+
+[storage]
+data_dir = "/var/lib/warden"
+
+[database]
+url = "postgres://warden:warden@localhost:5432/warden?sslmode=disable"
+max_connections = 20
+auto_migrate = true
+migrations_dir = "crates/warden-store/migrations"
+
+[dns]
+# Empty means use the container/system resolver. Examples:
+# upstreams = ["https://cloudflare-dns.com/dns-query", "tls://dns.quad9.net:853"]
+upstreams = []
+cache_size = 10000
+# Empty uses private/loopback defaults; set "0.0.0.0/0, ::/0" to allow all.
+# allowed_clients = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+rate_limit_qps = 50
+cache_min_ttl_secs = 15
+cache_max_ttl_secs = 86400
+proxy_ttl_secs = 60
+policy_reload_secs = 5
+
+[ca]
+# Keep this file (and config/) in your backups. Losing it makes every stored
+# CA private key unrecoverable.
+master_key_file = "/var/lib/warden/master.key"
+leaf_cache_size = 10000
+leaf_validity_days = 397
+ca_validity_days = 3650
+
+[proxy]
+connect_timeout_secs = 10
+handshake_timeout_secs = 10
+header_timeout_secs = 30
+# Total upstream request time, including large uploads.
+upstream_timeout_secs = 300
+# Drop a non-streaming response body that stops producing frames.
+response_idle_timeout_secs = 60
+# Keep false for audit integrity. When true, a client-side TLS handshake
+# failure relays that SNI for 10 minutes.
+auto_bypass_tls_failures = false
+# Close ECH connections instead of relaying them (stricter audit policy).
+block_ech = false
+# Extra destinations that must never be proxied (CIDR). Loopback,
+# link-local/metadata and multicast are always blocked.
+# target_denylist = ["203.0.113.0/24"]
+capture_queue = 16384
+capture_batch = 2000
+capture_flush_ms = 250
+# On-disk audit WAL; 0 disables it.
+audit_spool_max_bytes = 1073741824
+audit_spool_segment_bytes = 67108864
+# In-memory cap for spool queue payloads; 0 = no additional cap
+audit_spool_queue_bytes = 536870912
+audit_spool_fsync_ms = 500
+
+[logging]
+level = "info"
+# text | json
+format = "text"
+
+[body]
+capture_max_bytes = 8388608
+# 0 = use capture_max_bytes for binary bodies too
+binary_capture_max_bytes = 0
+# Bytes kept when a binary body exceeds the limit; 0 = metadata only
+binary_prefix_bytes = 4096
+# MIME types (exact or prefix*) that always use capture_max_bytes
+binary_full_capture_types = []
+inspect_max_bytes = 2097152
+rewrite_max_bytes = 2097152
+stream_capture_max_bytes = 8388608
+preview_bytes = 65536
+stream_preview_bytes = 262144
+max_decoded_bytes = 16777216
+max_compression_ratio = 100
+buffer_budget_bytes = 268435456
+daily_quota_bytes = 21474836480
+
+[retention]
+metadata_days = 30
+body_days = 7
+dns_days = 7
+audit_days = 90
+interval_secs = 3600
+enabled = true
+
+[auth]
+session_days = 30
+# Set to true when the admin UI is served over HTTPS.
+cookie_secure = false
+# Reverse proxy networks whose X-Forwarded-For / X-Real-IP headers are trusted.
+# The bundled nginx runs on the Docker bridge network.
+# The bundled nginx and LAN clients share private ranges. Restrict the API
+# port to trusted hosts/firewall when direct LAN access is not intended.
+trusted_proxies = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]

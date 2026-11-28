@@ -1,0 +1,79 @@
+# Copy to warden.toml and adjust for your deployment.
+# Never commit real CA private keys or production secrets.
+
+[deployment]
+mode = "on_demand_proxy"          # on_demand_proxy | unified_egress
+# proxy_answer_ip = "<warden_client_facing_ip>"
+# egress_ip = "<warden_macvlan_ip>"
+
+[server]
+api_listen = "0.0.0.0:8443"
+proxy_listen = "0.0.0.0:443"
+http_listen = "0.0.0.0:80"
+http_proxy_listen = "0.0.0.0:8080"
+socks5_listen = "0.0.0.0:1080"
+dns_listen = "0.0.0.0:53"
+
+[storage]
+data_dir = "/var/lib/warden"
+
+[dns]
+# Empty uses the system resolver. DoH/DoT examples:
+# upstreams = ["https://cloudflare-dns.com/dns-query", "tls://dns.quad9.net:853", "1.1.1.1:53"]
+upstreams = []
+cache_size = 10000
+cache_min_ttl_secs = 15
+cache_max_ttl_secs = 86400
+proxy_ttl_secs = 60
+policy_reload_secs = 5
+
+[ca]
+# Back this file up together with config/. The database stores CA keys only in
+# encrypted form; without the master key they cannot be recovered.
+master_key_file = "/var/lib/warden/master.key"
+leaf_cache_size = 10000
+leaf_validity_days = 397
+ca_validity_days = 3650
+
+[proxy]
+connect_timeout_secs = 10
+handshake_timeout_secs = 10
+header_timeout_secs = 30
+capture_queue = 4096
+capture_batch = 200
+capture_flush_ms = 250
+
+[database]
+url = "postgres://warden:change-me@postgres:5432/warden?sslmode=disable"
+max_connections = 20
+auto_migrate = true
+migrations_dir = "/opt/warden/migrations"
+
+[logging]
+level = "info"
+format = "json"
+
+[body]
+capture_max_bytes = 8388608
+inspect_max_bytes = 2097152
+rewrite_max_bytes = 2097152
+stream_capture_max_bytes = 8388608
+preview_bytes = 65536
+stream_preview_bytes = 262144
+max_decoded_bytes = 16777216
+max_compression_ratio = 100
+buffer_budget_bytes = 268435456
+daily_quota_bytes = 21474836480
+
+[retention]
+metadata_days = 30
+body_days = 7
+dns_days = 7
+audit_days = 90
+interval_secs = 3600
+enabled = true
+
+[auth]
+session_days = 30
+# Enable when the UI is served over HTTPS.
+cookie_secure = false

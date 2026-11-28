@@ -1,0 +1,13 @@
+target
+**/target
+web/node_modules
+web/dist
+web/.vite
+.git
+.github
+docs
+*.md
+.env
+.env.*
+temp
+tests/e2e/results

@@ -1,0 +1,25 @@
+[package]
+name = "warden-bin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "warden"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+warden-api = { path = "../warden-api" }
+warden-core = { path = "../warden-core" }
+warden-live = { path = "../warden-live" }
+warden-store = { path = "../warden-store" }
+warden-telemetry = { path = "../warden-telemetry" }
+warden-proxy = { path = "../warden-proxy" }
+warden-dns = { path = "../warden-dns" }
+warden-tls = { path = "../warden-tls" }

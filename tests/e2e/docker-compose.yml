@@ -1,0 +1,64 @@
+name: warden-e2e
+
+services:
+  origin:
+    build:
+      context: ./origin
+    image: warden-e2e-origin:dev
+    container_name: warden-e2e-origin
+    hostname: origin
+    restart: unless-stopped
+    networks:
+      warden_net:
+        aliases:
+          - origin
+          - origin.test
+          - api.origin.test
+          - deep.a.origin.test
+          - deep.b.origin.test
+          - file-a.origin.test
+          - pin.origin.test
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  static:
+    build:
+      context: ./static
+    image: warden-e2e-static:dev
+    container_name: warden-e2e-static
+    hostname: static
+    restart: unless-stopped
+    networks:
+      - warden_net
+
+  client:
+    build:
+      context: ./client
+    image: warden-e2e-client:dev
+    container_name: warden-e2e-client
+    hostname: client
+    restart: unless-stopped
+    depends_on:
+      origin:
+        condition: service_healthy
+      static:
+        condition: service_started
+    networks:
+      - warden_net
+    environment:
+      HTTP_PROXY: http://warden:8080
+      HTTPS_PROXY: http://warden:8080
+      ALL_PROXY: http://warden:8080
+      NO_PROXY: localhost,127.0.0.1,warden,origin,origin.test
+    volumes:
+      - ./client:/tests:ro
+      - ./results:/results
+    command: ["sleep", "infinity"]
+
+networks:
+  warden_net:
+    external: true
+    name: warden_warden_net

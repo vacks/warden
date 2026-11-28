@@ -1,0 +1,15 @@
+/target
+**/target
+web/node_modules
+web/dist
+web/.vite
+.env
+.env.*
+!.env.example
+data/
+*.log
+.DS_Store
+**/*.pem
+**/*.key
+!docs/**/*.pem
+temp/

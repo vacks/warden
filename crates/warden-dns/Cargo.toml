@@ -7,7 +7,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-hickory-proto = "0.25"
+hickory-proto = "0.26"
 hickory-resolver = { version = "0.25", features = ["tokio", "https-ring", "tls-ring", "webpki-roots"] }
 ipnet.workspace = true
 metrics.workspace = true

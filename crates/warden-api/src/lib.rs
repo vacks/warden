@@ -33,8 +33,8 @@ use warden_core::{
     system_settings_equal, system_settings_json,
 };
 use warden_store::{
-    CursorDirection, QueryCursor, SessionUser, Store, TrafficQuery, TRANSACTION_FLAG_REQUEST_BODY,
-    TRANSACTION_FLAG_RESPONSE_BODY,
+    CursorDirection, QueryCursor, SessionUser, Store, TRANSACTION_FLAG_REQUEST_BODY,
+    TRANSACTION_FLAG_RESPONSE_BODY, TrafficQuery,
 };
 use warden_tls::{CaError, CaService, CaSummary, HostCertSummary};
 

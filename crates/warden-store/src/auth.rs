@@ -189,8 +189,6 @@ impl Store {
         .await?;
         Ok(())
     }
-
-
 }
 
 fn row_to_user(row: &sqlx::postgres::PgRow) -> UserRow {

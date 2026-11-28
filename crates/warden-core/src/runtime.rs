@@ -45,7 +45,9 @@ pub fn apply_system_settings(config: &mut AppConfig, value: &Value) -> anyhow::R
         config.deployment.mode = match mode {
             "on_demand_proxy" => DeploymentMode::OnDemandProxy,
             "unified_egress" => DeploymentMode::UnifiedEgress,
-            other => bail!("deployment_mode must be on_demand_proxy or unified_egress, got {other}"),
+            other => {
+                bail!("deployment_mode must be on_demand_proxy or unified_egress, got {other}")
+            }
         };
     }
     if value.get("proxy_answer_ip").is_some() {

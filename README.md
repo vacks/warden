@@ -53,9 +53,10 @@
 ## 快速开始
 
 ```bash
-cp .env.example .env
-docker compose up --build
+docker compose up -d
 ```
+
+`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`；端口、数据库口令等配置都写在该文件里，按需直接修改。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
 - API：<http://localhost:8443/healthz>
@@ -164,8 +165,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev run
 # 前端开发
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up dev-web
 
-# 完整栈
-docker compose up --build
+# 本地构建完整栈（不使用 GHCR 镜像）
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
 CI：`.github/workflows/ci.yml` 执行 fmt、clippy、test、release build、Web build；PR 构建多架构 OCI 镜像，`main` 自动版本化并推送多架构镜像到 GHCR。

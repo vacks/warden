@@ -1,6 +1,26 @@
+# Development overlay: builds Warden locally instead of pulling GHCR images.
+#
+# Full dev stack:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Tooling containers (Rust / Node):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+#     --profile dev run --rm dev-rust cargo test --workspace
 name: warden-dev
 
 services:
+  warden:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: warden:dev
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    image: warden-web:dev
+
   dev-rust:
     image: rust:bookworm
     profiles: ["dev"]

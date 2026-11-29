@@ -54,22 +54,21 @@ NAS 应用/容器 ──DNS──> Warden(bridge) ──macvlan──> 网关
 
 ## 4. Compose 示例
 
-开发仓库中的 `docker-compose.yml` 已可直接使用。生产建议：
+仓库根目录的 `docker-compose.yml` 直接使用 `ghcr.io/vacks/warden:latest` 和 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`，所有配置都写在该文件里。生产建议：
 
 1. 将 `8443` 只绑定到内网管理地址，或通过 nginx/VPN 暴露。
 2. 不要映射 `8080`/`1080` 到公网；NAS 主机应用通过 bridge IP 访问。
 3. 设置固定 IP 或使用 Docker DNS 名称；不要依赖会变化的容器 IP。
-4. 为 `postgres` 使用强密码，并通过 `.env` 注入，不要提交到仓库。
+4. 如 NAS 上还有其他不可信容器，修改 Compose 里的 `POSTGRES_PASSWORD`，并同步修改 `WARDEN_DATABASE__URL`。
 
-仓库提供可直接叠加的模板：`deploy/docker-compose.unified-egress.yml` 与 `deploy/.env.unified-egress.example`。复制 env 后按实际网卡/子网/网关/固定 IP 修改，再执行：
+统一出口使用 `deploy/docker-compose.unified-egress.yml` 叠加模板。直接编辑文件里的网卡、子网、网关和固定出口 IP（文件顶部有说明），然后执行：
 
 ```bash
 docker compose -f docker-compose.yml \
-  -f deploy/docker-compose.unified-egress.yml \
-  --env-file .env.unified-egress up -d
+  -f deploy/docker-compose.unified-egress.yml up -d
 ```
 
-启动后在 Web 设置页把部署模式切为 `unified_egress`、设置 `egress_ip` 与 `proxy_answer_ip`，保存并重启 Warden 容器。模板使用 macvlan + 固定 `ipv4_address` + `gw_priority: 1`，因此上游流量从 LAN 网卡发出。
+模板已设置 `WARDEN_DEPLOYMENT__MODE=unified_egress` 和固定 `egress_ip`，使用 macvlan + 固定 `ipv4_address` + `gw_priority: 1`，因此上游流量从 LAN 网卡发出。启动后只需在 Web 设置页设置 `proxy_answer_ip`（面向客户端的 bridge 地址），保存并重启 Warden 容器。
 
 macvlan 示例（节选）：
 
@@ -78,13 +77,14 @@ services:
   warden:
     networks:
       warden_net:
-      egress_net:
+      egress:
+        ipv4_address: 192.168.1.50
         gw_priority: 1
 
 networks:
   warden_net:
     driver: bridge
-  egress_net:
+  egress:
     driver: macvlan
     driver_opts:
       parent: eth0

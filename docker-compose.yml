@@ -1,6 +1,7 @@
 # Warden production stack.
-# Uses the published multi-arch images from GHCR. No .env file is needed:
-# adjust the values below directly in this file.
+# Uses the published multi-arch images from GHCR. No .env file is needed.
+# Warden application settings live in config/warden.toml; this file only
+# contains Docker-level settings (ports, volumes, database container).
 name: warden
 
 services:
@@ -25,13 +26,8 @@ services:
     image: ghcr.io/vacks/warden:latest
     restart: unless-stopped
     stop_grace_period: 60s
-    environment:
-      WARDEN_CONFIG: /etc/warden/warden.toml
-      WARDEN_DATABASE__URL: postgres://warden:warden@postgres:5432/warden?sslmode=disable
-      WARDEN_DATABASE__MIGRATIONS_DIR: /opt/warden/migrations
-      WARDEN_SERVER__DNS_LISTEN: 0.0.0.0:5353
-      WARDEN_AUTH__TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-      RUST_LOG: info
+    # All Warden settings live in config/warden.toml. The image already sets
+    # WARDEN_CONFIG=/etc/warden/warden.toml, so mount the config there.
     volumes:
       - ./config:/etc/warden:ro
       - warden_data:/var/lib/warden

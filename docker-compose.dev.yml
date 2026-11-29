@@ -26,9 +26,8 @@ services:
     profiles: ["dev"]
     working_dir: /app
     environment:
-      WARDEN_CONFIG: /app/config/warden.toml
-      WARDEN_DATABASE__URL: postgres://warden:warden@postgres:5432/warden
-      RUST_LOG: info
+      # Used only by the PostgreSQL integration tests.
+      WARDEN_TEST_DATABASE_URL: postgres://warden:warden@postgres:5432/warden
     volumes:
       - .:/app
       - cargo_registry:/usr/local/cargo/registry

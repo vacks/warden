@@ -56,7 +56,7 @@
 docker compose up -d
 ```
 
-`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`；端口、数据库口令等配置都写在该文件里，按需直接修改。
+`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、卷和 PostgreSQL 容器参数。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
 - API：<http://localhost:8443/healthz>

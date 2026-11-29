@@ -8,13 +8,16 @@ mode = "on_demand_proxy"
 # IP returned to clients for proxy domains (the client-facing address).
 # proxy_answer_ip = "172.30.0.2"
 # Source address for upstream sockets (the macvlan egress address).
+# Set this to the same address as the macvlan ipv4_address when using the
+# unified-egress Compose overlay.
 # egress_ip = "192.168.1.50"
 
 [server]
 api_listen = "0.0.0.0:8443"
 # proxy_listen = "0.0.0.0:443"
 # http_listen = "0.0.0.0:80"
-# dns_listen = "0.0.0.0:53"
+# Listen on 5353 inside the container; Compose maps host 53 to it.
+dns_listen = "0.0.0.0:5353"
 # socks5_listen = "0.0.0.0:1080"
 # http_proxy_listen = "0.0.0.0:8080"
 
@@ -22,10 +25,13 @@ api_listen = "0.0.0.0:8443"
 data_dir = "/var/lib/warden"
 
 [database]
-url = "postgres://warden:warden@localhost:5432/warden?sslmode=disable"
+# "postgres" is the Compose service name. Use localhost:5432 when running
+# the binary directly on a host with a local PostgreSQL.
+url = "postgres://warden:warden@postgres:5432/warden?sslmode=disable"
 max_connections = 20
 auto_migrate = true
-migrations_dir = "crates/warden-store/migrations"
+# Migrations are baked into the runtime image at this path.
+migrations_dir = "/opt/warden/migrations"
 
 [dns]
 # Empty means use the container/system resolver. Examples:

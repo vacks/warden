@@ -1,6 +1,12 @@
 # Unified egress overlay for a NAS with a macvlan-capable LAN interface.
 #
-# Edit the four values below for your LAN, then start the stack with:
+# Before starting, edit config/warden.toml:
+#   [deployment]
+#   mode = "unified_egress"
+#   egress_ip = "192.0.2.50"     # must match ipv4_address below
+#   proxy_answer_ip = "..."      # Warden's client-facing bridge address
+#
+# Then edit the LAN values in this file and start the stack with:
 #   docker compose -f docker-compose.yml \
 #     -f deploy/docker-compose.unified-egress.yml up -d
 #
@@ -12,9 +18,6 @@
 # Values below are documentation addresses (RFC 5737) and will not route.
 services:
   warden:
-    environment:
-      WARDEN_DEPLOYMENT__MODE: unified_egress
-      WARDEN_DEPLOYMENT__EGRESS_IP: 192.0.2.50
     networks:
       warden_net:
       egress:

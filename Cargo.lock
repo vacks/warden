@@ -3524,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "warden-api"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "warden-bin"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3573,7 +3573,7 @@ dependencies = [
 
 [[package]]
 name = "warden-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "brotli",
@@ -3588,7 +3588,7 @@ dependencies = [
 
 [[package]]
 name = "warden-dns"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "warden-live"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "serde",
@@ -3617,7 +3617,7 @@ dependencies = [
 
 [[package]]
 name = "warden-proxy"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "warden-rules"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3675,7 +3675,7 @@ dependencies = [
 
 [[package]]
 name = "warden-store"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3691,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "warden-telemetry"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "metrics-exporter-prometheus",
@@ -3701,7 +3701,7 @@ dependencies = [
 
 [[package]]
 name = "warden-tls"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3731,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "warden-wal"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "crc32fast",

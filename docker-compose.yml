@@ -45,9 +45,6 @@ services:
         condition: service_healthy
     networks:
       - warden_net
-    # Root with Docker's default capabilities; only raw sockets are dropped.
-    cap_drop:
-      - NET_RAW
     security_opt:
       - no-new-privileges:true
     read_only: true

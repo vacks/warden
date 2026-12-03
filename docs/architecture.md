@@ -670,7 +670,7 @@ CA 管理页：生成（RSA/ECDSA、有效期、Subject）、上传（证书 + �
 - DNS 限制递归客户端 CIDR，防开放解析器；
 - 抓取数据可能含敏感信息：7 天保留、访问控制；正文文件不做应用层静态加密，依赖数据目录权限与磁盘/卷加密；
 - 所有管理操作写审计日志；
-- 运行镜像以 root 运行以便写入绑定数据目录；只读根文件系统，Compose 仅丢弃 `NET_RAW`（保留 Docker 默认能力），不申请 `NET_ADMIN`；
+- 运行镜像以 root 运行以便写入绑定数据目录；只读根文件系统，使用 Docker 默认能力，不申请 `NET_ADMIN`；
 - `no-new-privileges`、tmpfs、pids/mem 限制。
 
 ---
@@ -680,7 +680,7 @@ CA 管理页：生成（RSA/ECDSA、有效期、Subject）、上传（证书 + �
 ### 13.1 生产
 
 - Docker Compose：`warden`、`postgres`、`web`；
-- `warden` 以 root 运行，Compose 仅丢弃 `NET_RAW`；不使用 `NET_ADMIN`；
+- `warden` 以 root 运行，使用 Docker 默认能力；不使用 `NET_ADMIN`；
 - 默认路由由 Compose `gw_priority` 选择 macvlan；`egress_ip` 绑定上游源地址；
 - PostgreSQL 使用独立数据目录（`./data/postgres`）；按内存调 `shared_buffers`、`wal_compression=zstd`；
 - 健康检查、restart policy；
@@ -704,7 +704,7 @@ CA 管理页：生成（RSA/ECDSA、有效期、Subject）、上传（证书 + �
   - 非 80/443 协议（NTP/SMTP/SSH/系统更新等）由网关给 NAS IP 放行例外；这些域名必须在 DNS 中配成 `direct` 返回真实 IP，否则 DNS 仍返回 Warden IP，客户端会连到 Warden 的错误端口；网关只放行所需端口，80/443 保持封锁；同一域名同时有 Web/非 Web 需求时，优先让应用走 HTTP CONNECT 8080；SOCKS5 1080 只处理 TLS/HTTP，不能承载 SSH/SMTP 等非 TLS 非 HTTP 明文 TCP；Docker 拉镜像建议配置 Docker daemon 走 Warden 的 HTTP 代理 8080；
   - Warden 是唯一出口；容器重启期间/NAS 断网已接受，无备用。
 - IPv6：NAS 已关闭；Warden 默认 IPv4，proxy 域名的 AAAA 返回 NODATA；若未来启用 IPv6，必须同时封锁 NAS IPv6 出网，否则会绕过。
-- 容器非 root、只读根文件系统、`cap_drop: ALL` + `NET_BIND_SERVICE`、`no-new-privileges`；不申请 `NET_ADMIN`/`NET_RAW`；若 UGOS 限制 capability，记录风险并给出最小化替代方案。
+- 容器以 root 运行、只读根文件系统、使用 Docker 默认能力、`no-new-privileges`；不申请 `NET_ADMIN`；若 UGOS 限制 capability，记录风险并给出最小化替代方案。
 - 端口 53 若与 NAS 自带 DNS 冲突：使用独立 IP、调整 NAS DNS 或关闭冲突服务。
 - 修改主机系统 DNS 前，先把 NAS 管理/更新域名加入 direct，避免影响系统服务。
 - CA 通过 Web 生成/上传，下载当前生效 CA 安装到主机和容器。

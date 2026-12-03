@@ -30,7 +30,7 @@ warden/
 
 **备份必须同时包含数据库与主密钥**。只备份数据库无法解密 CA/域名证书私钥。
 
-镜像默认以 root 运行（Dockerfile `USER 0`），Compose 只额外丢弃 `NET_RAW`，因此不需要提前 `chown` 绑定目录。`data/warden` 和 `data/postgres` 由 Docker 自动创建；`data/postgres` 的属主由 PostgreSQL entrypoint 处理。
+镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，因此不需要提前 `chown` 绑定目录。`data/warden` 和 `data/postgres` 由 Docker 自动创建；`data/postgres` 的属主由 PostgreSQL entrypoint 处理。
 
 > 以 root 运行会降低容器隔离性。如果更看重安全，可以改为非 root 镜像并自行调整数据目录属主。
 

@@ -56,7 +56,7 @@
 docker compose up -d
 ```
 
-`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。镜像默认以 root 运行（Dockerfile `USER 0`），避免绑定目录的属主/权限问题；Compose 只额外丢弃 `NET_RAW`。
+`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，避免绑定目录的属主/权限问题。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
 - API：<http://localhost:8443/healthz>
@@ -126,7 +126,7 @@ UI → 证书 → 域名证书，上传指定域名的证书与私钥：
 | 443 非 HTTP TLS | 默认 L4 转发 + 连接元数据审计 |
 | 逃生开关 | `normal` / `direct`（DNS 直连）/ `relay`（只转发不解密） |
 | 出口 IP | 配置 `egress_ip`；Compose `gw_priority` 选择 macvlan 默认网关 |
-| 容器权限 | 镜像以 root 运行；Compose 仅丢弃 `NET_RAW`；无需 `NET_ADMIN` |
+| 容器权限 | 镜像以 root 运行，使用 Docker 默认能力；Compose 不额外限制 capability |
 | IPv6 | NAS 默认仅 IPv4；proxy 域名 AAAA 返回 NODATA |
 | 管理账号 | `admin/admin`（不强制改密，但 UI 会提示） |
 | CA 私钥 | 只进不出，永不可下载 |

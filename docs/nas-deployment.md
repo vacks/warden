@@ -16,18 +16,38 @@ warden/
 ├── config/
 │   ├── warden.toml
 │   └── warden.example.toml
+├── data/
+│   ├── postgres/        # PostgreSQL 数据
+│   └── warden/          # 主密钥、escape.json、bodies/ 等
 ├── docker-compose.yml
 └── deploy/
 ```
 
-需要持久化的两个卷：
+需要持久化的两个目录（绑定挂载到当前目录）：
 
-- `pg_data`：PostgreSQL 数据
-- `warden_data`：主密钥、`escape.json`、`bodies/` 内容寻址正文文件，以及运行时状态
+- `data/postgres`：PostgreSQL 数据
+- `data/warden`：主密钥、`escape.json`、`bodies/` 内容寻址正文文件，以及运行时状态
 
 **备份必须同时包含数据库与主密钥**。只备份数据库无法解密 CA/域名证书私钥。
 
-容器以 UID 10001 运行；`warden_data` 需可写。Compose 已声明卷，Docker 会自动创建。
+容器以 UID 10001 运行，首次启动前需要让 `data/warden` 可写：
+
+```bash
+mkdir -p data/warden
+sudo chown -R 10001:0 data/warden
+```
+
+`data/postgres` 由 Docker 自动创建，PostgreSQL 容器启动时会处理目录权限。
+
+如果是从旧版本（命名卷 `pg_data` / `warden_data`）升级，数据不会自动出现在 `data/` 下，需要先停机迁移：
+
+```bash
+docker compose down
+mkdir -p data/postgres data/warden
+docker run --rm -v warden_warden_data:/from -v "$PWD/data/warden":/to alpine sh -c 'cp -a /from/. /to/'
+docker run --rm -v warden_pg_data:/from -v "$PWD/data/postgres":/to alpine sh -c 'cp -a /from/. /to/'
+sudo chown -R 10001:0 data/warden
+```
 
 ## 3. 网络拓扑
 
@@ -183,7 +203,7 @@ curl -b cookies.txt -H 'content-type: application/json' \
   -d '{"mode":"normal"}' http://<warden-ip>:8443/api/v1/system/escape
 ```
 
-`escape.json` 写入 `warden_data`，2 秒内被 proxy/DNS 轮询生效，重启后保留。逃生模式不需要数据库或 API 可用。
+`escape.json` 写入 `data/warden`，2 秒内被 proxy/DNS 轮询生效，重启后保留。逃生模式不需要数据库或 API 可用。
 
 ## 9. 升级
 
@@ -192,7 +212,7 @@ docker compose pull
 docker compose up -d
 ```
 
-迁移在启动时自动执行（`database.auto_migrate = true`）。升级前备份 `pg_data` 与 `warden_data`（尤其主密钥）。降级不保证兼容。
+迁移在启动时自动执行（`database.auto_migrate = true`）。升级前备份 `data/postgres` 与 `data/warden`（尤其主密钥）。降级不保证兼容。
 
 ## 10. 故障排查
 

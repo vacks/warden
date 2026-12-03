@@ -53,10 +53,12 @@
 ## 快速开始
 
 ```bash
+mkdir -p data/warden
+sudo chown -R 10001:0 data/warden   # Linux/NAS 主机需要；Docker Desktop 可跳过
 docker compose up -d
 ```
 
-`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、卷和 PostgreSQL 容器参数。
+`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
 - API：<http://localhost:8443/healthz>
@@ -136,7 +138,7 @@ UI → 证书 → 域名证书，上传指定域名的证书与私钥：
 - `warden`：proxy + DNS + API 单二进制（子命令 `all/proxy/dns/api/migrate/panic`）
 - `postgres`：PostgreSQL 18.6，原生分区表
 - `web`：nginx + Vue SPA，`/api` 反向代理到 warden
-- 数据卷：`pg_data`（数据库）、`warden_data`（主密钥、CA 密文依赖、正文文件、`escape.json`）
+- 数据目录：`data/postgres`（数据库）、`data/warden`（主密钥、CA 密文依赖、正文文件、`escape.json`），均为当前目录下的绑定挂载
 - 支持 bridge + macvlan 双网卡；出口源地址由 `egress_ip` 绑定，无需 NET_ADMIN
 - amd64 / arm64 多架构镜像，自动发布到 GHCR：
   - `ghcr.io/vacks/warden:1.0.0` / `:latest`

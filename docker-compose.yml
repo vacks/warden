@@ -2,6 +2,10 @@
 # Uses the published multi-arch images from GHCR. No .env file is needed.
 # Warden application settings live in config/warden.toml; this file only
 # contains Docker-level settings (ports, volumes, database container).
+#
+# Persistent data is stored under ./data (gitignored). On Linux hosts,
+# prepare the Warden data directory once so UID 10001 can write to it:
+#   mkdir -p data/warden && sudo chown -R 10001:0 data/warden
 name: warden
 
 services:
@@ -13,7 +17,7 @@ services:
       POSTGRES_PASSWORD: warden
       POSTGRES_DB: warden
     volumes:
-      - pg_data:/var/lib/postgresql
+      - ./data/postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U warden -d warden"]
       interval: 5s
@@ -30,7 +34,7 @@ services:
     # WARDEN_CONFIG=/etc/warden/warden.toml, so mount the config there.
     volumes:
       - ./config:/etc/warden:ro
-      - warden_data:/var/lib/warden
+      - ./data/warden:/var/lib/warden
     ports:
       - "127.0.0.1:8443:8443"
       - "443:443"
@@ -87,7 +91,3 @@ services:
 networks:
   warden_net:
     driver: bridge
-
-volumes:
-  pg_data:
-  warden_data:

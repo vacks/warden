@@ -9,11 +9,17 @@
 name: warden-dev
 
 services:
+  postgres:
+    volumes:
+      - ./data/dev/postgres:/var/lib/postgresql
+
   warden:
     build:
       context: .
       dockerfile: deploy/Dockerfile
     image: warden:dev
+    volumes:
+      - ./data/dev/warden:/var/lib/warden
 
   web:
     build:
@@ -30,8 +36,8 @@ services:
       WARDEN_TEST_DATABASE_URL: postgres://warden:warden@postgres:5432/warden
     volumes:
       - .:/app
-      - cargo_registry:/usr/local/cargo/registry
-      - cargo_target:/app/target
+      - ./data/dev/cargo/registry:/usr/local/cargo/registry
+      - ./data/dev/cargo/target:/app/target
     networks:
       - warden_net
     depends_on:
@@ -45,7 +51,7 @@ services:
     working_dir: /app
     volumes:
       - ./web:/app
-      - web_node_modules:/app/node_modules
+      - ./data/dev/web_node_modules:/app/node_modules
     ports:
       - "5173:5173"
     networks:
@@ -55,8 +61,3 @@ services:
 networks:
   warden_net:
     driver: bridge
-
-volumes:
-  cargo_registry:
-  cargo_target:
-  web_node_modules:

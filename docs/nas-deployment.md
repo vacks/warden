@@ -19,7 +19,8 @@ warden/
 ├── data/
 │   ├── postgres/        # PostgreSQL 数据
 │   └── warden/          # 主密钥、escape.json、bodies/ 等
-├── docker-compose.yml
+├── docker-compose.yml                 # 按需代理（默认）
+├── docker-compose.unified-egress.yml  # 统一出口
 └── deploy/
 ```
 
@@ -64,58 +65,42 @@ NAS 应用/容器 ──DNS──> Warden(bridge) ──macvlan──> 网关
 - 也可让应用显式配置 HTTP 代理或 SOCKS5；SOCKS5 仅支持 TLS/HTTP 流量，SSH/SMTP 等非 TLS 非 HTTP 明文 TCP 请使用 HTTP CONNECT 8080。
 - 适合只审计少数服务、尽量降低对现有网络影响的场景。
 
-切换模式只需修改 `deployment.mode` 并重启容器；两种模式共用同一套 CA、规则和 DNS 策略。
+两种模式共用同一套 CA、规则和 DNS 策略，但网络要求不同，因此仓库提供两份独立的 Compose 配置：
 
 ## 4. Compose 示例
 
-仓库根目录的 `docker-compose.yml` 直接使用 `ghcr.io/vacks/warden:latest` 和 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用配置在 `config/warden.toml`，Compose 只保留端口、卷和 PostgreSQL 容器参数。生产建议：
+- `docker-compose.yml`：按需代理（默认），只使用 bridge 网络。
+- `docker-compose.unified-egress.yml`：统一出口，Warden 同时接入 bridge 和 macvlan，并通过固定出口 IP 发包。
+
+两份配置都直接使用 GHCR 镜像，不需要 `.env`；Warden 应用配置仍在 `config/warden.toml`。统一出口文件只通过 environment 覆盖 `mode`、`egress_ip`、`proxy_answer_ip`，因为这三个值与网络拓扑绑定。
+
+按需代理启动：
+
+```bash
+docker compose up -d
+```
+
+统一出口启动前，编辑 `docker-compose.unified-egress.yml` 中标有 `EDIT` 的值：
+
+- macvlan 的网卡、子网、网关、固定出口 IP
+- 如果 `172.30.0.0/24` 与 LAN 或已有 Docker 网络冲突，同时修改 bridge 子网、`proxy_answer_ip` 和 warden 的 bridge `ipv4_address`
+
+然后启动：
+
+```bash
+docker compose -f docker-compose.unified-egress.yml up -d
+```
+
+通用生产建议：
 
 1. 将 `8443` 只绑定到内网管理地址，或通过 nginx/VPN 暴露。
 2. 不要映射 `8080`/`1080` 到公网；NAS 主机应用通过 bridge IP 访问。
 3. 设置固定 IP 或使用 Docker DNS 名称；不要依赖会变化的容器 IP。
 4. 如 NAS 上还有其他不可信容器，修改 Compose 里的 `POSTGRES_PASSWORD`，并同步修改 `config/warden.toml` 中 `[database] url`。
 
-统一出口使用 `deploy/docker-compose.unified-egress.yml` 叠加模板。先在 `config/warden.toml` 设置 `deployment.mode = "unified_egress"`、`deployment.egress_ip`（与模板里的 `ipv4_address` 一致）和 `deployment.proxy_answer_ip`；再编辑叠加文件里的网卡、子网、网关和固定出口 IP（文件顶部有说明），然后执行：
-
-```bash
-docker compose -f docker-compose.yml \
-  -f deploy/docker-compose.unified-egress.yml up -d
-```
-
-模板使用 macvlan + 固定 `ipv4_address` + `gw_priority: 1`，因此上游流量从 LAN 网卡发出。
-
-macvlan 示例（节选）：
-
-```yaml
-services:
-  warden:
-    networks:
-      warden_net:
-      egress:
-        ipv4_address: 192.168.1.50
-        gw_priority: 1
-
-networks:
-  warden_net:
-    driver: bridge
-  egress:
-    driver: macvlan
-    driver_opts:
-      parent: eth0
-    ipam:
-      config:
-        - subnet: 192.168.1.0/24
-          gateway: 192.168.1.1
-```
-
-`config/warden.toml`：
+`config/warden.toml` 中的监听配置：
 
 ```toml
-[deployment]
-mode = "unified_egress"
-proxy_answer_ip = "172.30.0.2"   # Warden 面向客户端的 bridge 地址
-egress_ip = "192.168.1.50"       # Warden 的 macvlan 地址
-
 [server]
 api_listen = "0.0.0.0:8443"
 proxy_listen = "0.0.0.0:443"

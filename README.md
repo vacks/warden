@@ -137,7 +137,10 @@ UI → 证书 → 域名证书，上传指定域名的证书与私钥：
 - `postgres`：PostgreSQL 18.6，原生分区表
 - `web`：nginx + Vue SPA，`/api` 反向代理到 warden
 - 数据目录：`data/postgres`（数据库）、`data/warden`（主密钥、CA 密文依赖、正文文件、`escape.json`），均为当前目录下的绑定挂载
-- 支持 bridge + macvlan 双网卡；出口源地址由 `egress_ip` 绑定，无需 NET_ADMIN
+- 两份 Compose 配置：
+  - `docker-compose.yml`：按需代理（默认），只使用 bridge 网络
+  - `docker-compose.unified-egress.yml`：统一出口，bridge + macvlan，出口源地址由 `egress_ip` 绑定
+- 支持 bridge + macvlan 双网卡；无需 NET_ADMIN
 - amd64 / arm64 多架构镜像，自动发布到 GHCR：
   - `ghcr.io/vacks/warden:1.0.0` / `:latest`
   - `ghcr.io/vacks/warden-web:1.0.0` / `:latest`

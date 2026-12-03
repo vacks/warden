@@ -1,0 +1,107 @@
+# Warden unified-egress stack.
+#
+# Use this file when clients resolve DNS through Warden and all audited
+# traffic should leave through a fixed LAN address:
+#   docker compose -f docker-compose.unified-egress.yml up -d
+#
+# Before starting, edit the values marked "EDIT" below for your LAN.
+# Warden is attached to the private bridge (postgres/web) and to a macvlan
+# network. The macvlan address is used as the upstream source address and
+# has a lower route priority, so outbound sockets leave through the LAN.
+name: warden
+
+services:
+  postgres:
+    image: postgres:18.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: warden
+      POSTGRES_PASSWORD: warden
+      POSTGRES_DB: warden
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warden -d warden"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - warden_net
+
+  warden:
+    image: ghcr.io/vacks/warden:latest
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      WARDEN_DEPLOYMENT__MODE: unified_egress
+      # Warden's fixed address on the private bridge. Must match the
+      # warden_net ipv4_address below and the 172.30.0.0/24 subnet.
+      WARDEN_DEPLOYMENT__PROXY_ANSWER_IP: 172.30.0.2
+      # EDIT: fixed macvlan address, must match the egress ipv4_address.
+      WARDEN_DEPLOYMENT__EGRESS_IP: 192.0.2.50
+    volumes:
+      - ./config:/etc/warden:ro
+      - ./data/warden:/var/lib/warden
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "443:443"
+      - "80:80"
+      - "53:5353/udp"
+      - "53:5353/tcp"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      warden_net:
+        ipv4_address: 172.30.0.2
+      egress:
+        # EDIT: same address as WARDEN_DEPLOYMENT__EGRESS_IP above.
+        ipv4_address: 192.0.2.50
+        gw_priority: 1
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8443/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+  web:
+    image: ghcr.io/vacks/warden-web:latest
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    depends_on:
+      warden:
+        condition: service_healthy
+    networks:
+      - warden_net
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  # Private bridge for postgres/web and Warden's client-facing address.
+  # EDIT if 172.30.0.0/24 conflicts with your LAN or another Docker network;
+  # then update proxy_answer_ip and the warden ipv4_address as well.
+  warden_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # EDIT: NAS LAN interface, subnet and gateway.
+  egress:
+    driver: macvlan
+    driver_opts:
+      parent: eth0
+    ipam:
+      config:
+        - subnet: 192.0.2.0/24
+          gateway: 192.0.2.1

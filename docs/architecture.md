@@ -670,7 +670,7 @@ CA 管理页：生成（RSA/ECDSA、有效期、Subject）、上传（证书 + �
 - DNS 限制递归客户端 CIDR，防开放解析器；
 - 抓取数据可能含敏感信息：7 天保留、访问控制；正文文件不做应用层静态加密，依赖数据目录权限与磁盘/卷加密；
 - 所有管理操作写审计日志；
-- 运行镜像默认非 root；Compose 部署以 root 运行（`user: "0:0"`，保留 `DAC_OVERRIDE`）以便写入绑定数据目录，只读根文件系统、`cap_drop: ALL` + `NET_BIND_SERVICE` + `DAC_OVERRIDE`；不需要 `NET_ADMIN`/`NET_RAW`；
+- 运行镜像以 root 运行以便写入绑定数据目录；只读根文件系统，Compose 仅丢弃 `NET_RAW`（保留 Docker 默认能力），不申请 `NET_ADMIN`；
 - `no-new-privileges`、tmpfs、pids/mem 限制。
 
 ---
@@ -680,11 +680,11 @@ CA 管理页：生成（RSA/ECDSA、有效期、Subject）、上传（证书 + �
 ### 13.1 生产
 
 - Docker Compose：`warden`、`postgres`、`web`；
-- `warden` 需要 `NET_BIND_SERVICE`（绑定 53/80/443）与 `DAC_OVERRIDE`（写绑定数据目录）；`cap_drop: ALL`，不申请 `NET_ADMIN`/`NET_RAW`；
+- `warden` 以 root 运行，Compose 仅丢弃 `NET_RAW`；不使用 `NET_ADMIN`；
 - 默认路由由 Compose `gw_priority` 选择 macvlan；`egress_ip` 绑定上游源地址；
 - PostgreSQL 使用独立数据目录（`./data/postgres`）；按内存调 `shared_buffers`、`wal_compression=zstd`；
 - 健康检查、restart policy；
-- 多阶段构建，运行镜像 debian-slim；镜像默认 `USER 10001`，Compose 以 root 覆盖；
+- 多阶段构建，运行镜像 debian-slim，以 root 运行；
 - buildx 支持 amd64/arm64。
 
 ### 13.1.1 NAS 部署（绿联示例）

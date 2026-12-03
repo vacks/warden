@@ -17,16 +17,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --system --uid 10001 --gid 0 --home-dir /var/lib/warden \
-    --shell /usr/sbin/nologin warden
-
 COPY --from=builder /app/target/release/warden /usr/local/bin/warden
 COPY --from=builder /app/crates/warden-store/migrations /opt/warden/migrations
 
-RUN mkdir -p /var/lib/warden /etc/warden /opt/warden/migrations \
-    && chown -R 10001:0 /var/lib/warden /etc/warden /opt/warden/migrations
+RUN mkdir -p /var/lib/warden /etc/warden /opt/warden/migrations
 
-USER 10001
+# Run as root so bind-mounted data directories work without host chown.
+USER 0
 
 ENV WARDEN_CONFIG=/etc/warden/warden.toml \
     RUST_LOG=info

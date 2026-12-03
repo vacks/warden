@@ -3,9 +3,8 @@
 # Warden application settings live in config/warden.toml; this file only
 # contains Docker-level settings (ports, volumes, database container).
 #
-# Persistent data is stored under ./data (gitignored). On Linux hosts,
-# prepare the Warden data directory once so UID 10001 can write to it:
-#   mkdir -p data/warden && sudo chown -R 10001:0 data/warden
+# Persistent data is stored under ./data (gitignored). Warden runs as root so
+# bind-mounted directories owned by any host UID stay writable.
 name: warden
 
 services:
@@ -28,6 +27,7 @@ services:
 
   warden:
     image: ghcr.io/vacks/warden:latest
+    user: "0:0"
     restart: unless-stopped
     stop_grace_period: 60s
     # All Warden settings live in config/warden.toml. The image already sets
@@ -50,6 +50,7 @@ services:
       - ALL
     cap_add:
       - NET_BIND_SERVICE
+      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     read_only: true

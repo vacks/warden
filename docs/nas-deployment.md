@@ -30,14 +30,9 @@ warden/
 
 **备份必须同时包含数据库与主密钥**。只备份数据库无法解密 CA/域名证书私钥。
 
-容器以 UID 10001 运行，首次启动前需要让 `data/warden` 可写：
+Warden 容器以 root 运行（Compose 中 `user: "0:0"`，并额外保留 `DAC_OVERRIDE`），因此不需要提前 `chown` 绑定目录。`data/warden` 和 `data/postgres` 由 Docker 自动创建；`data/postgres` 的属主由 PostgreSQL entrypoint 处理。
 
-```bash
-mkdir -p data/warden
-sudo chown -R 10001:0 data/warden
-```
-
-`data/postgres` 由 Docker 自动创建，PostgreSQL 容器启动时会处理目录权限。
+> 以 root 运行会降低容器隔离性。如果更看重安全，可以删除 `user` 并给 `data/warden` 设置 `10001:0` 属主。
 
 如果是从旧版本（命名卷 `pg_data` / `warden_data`）升级，数据不会自动出现在 `data/` 下，需要先停机迁移：
 
@@ -46,7 +41,6 @@ docker compose down
 mkdir -p data/postgres data/warden
 docker run --rm -v warden_warden_data:/from -v "$PWD/data/warden":/to alpine sh -c 'cp -a /from/. /to/'
 docker run --rm -v warden_pg_data:/from -v "$PWD/data/postgres":/to alpine sh -c 'cp -a /from/. /to/'
-sudo chown -R 10001:0 data/warden
 ```
 
 ## 3. 网络拓扑

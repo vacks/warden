@@ -19,8 +19,11 @@ RUN apt-get update \
 
 COPY --from=builder /app/target/release/warden /usr/local/bin/warden
 COPY --from=builder /app/crates/warden-store/migrations /opt/warden/migrations
+COPY config/warden.toml /usr/local/share/warden/warden.toml
+COPY deploy/docker-entrypoint.sh /usr/local/bin/warden-entrypoint.sh
 
-RUN mkdir -p /var/lib/warden /etc/warden /opt/warden/migrations
+RUN mkdir -p /var/lib/warden /etc/warden /opt/warden/migrations \
+    && chmod +x /usr/local/bin/warden-entrypoint.sh
 
 # Run as root so bind-mounted data directories work without host chown.
 USER 0
@@ -32,5 +35,5 @@ EXPOSE 8443 443 80 1080 8080
 EXPOSE 53/udp
 EXPOSE 53/tcp
 
-ENTRYPOINT ["/usr/local/bin/warden"]
+ENTRYPOINT ["/usr/local/bin/warden-entrypoint.sh"]
 CMD ["all"]

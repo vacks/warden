@@ -29,10 +29,9 @@ services:
     image: ghcr.io/vacks/warden:latest
     restart: unless-stopped
     stop_grace_period: 60s
-    # All Warden settings live in config/warden.toml. The image already sets
-    # WARDEN_CONFIG=/etc/warden/warden.toml, so mount the config there.
+    # config/warden.toml is created from the image's default on first start.
     volumes:
-      - ./config:/etc/warden:ro
+      - ./config:/etc/warden
       - ./data/warden:/var/lib/warden
     ports:
       - "443:443"
@@ -41,8 +40,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      warden_net:
-        ipv4_address: 172.30.0.2
+      - warden_net
     tmpfs:
       - /tmp
     healthcheck:
@@ -73,10 +71,5 @@ services:
       - ALL
 
 networks:
-  # EDIT if 172.30.0.0/24 conflicts with your LAN or another Docker network.
-  # Warden's DNS listens on 172.30.0.2:53; do not publish port 53 on the host.
   warden_net:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.30.0.0/24

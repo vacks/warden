@@ -56,14 +56,14 @@
 docker compose up -d
 ```
 
-`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，避免绑定目录的属主/权限问题。
+`docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；首次启动时如果该文件不存在或为空，容器会自动从镜像内默认配置生成。Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，避免绑定目录的属主/权限问题。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
 - API（经 Web 反向代理）：<http://localhost:3000/healthz>
 - HTTP 代理：`<warden>:8080`
 - SOCKS5：`<warden>:1080`
 - DNS 引导的 HTTPS / HTTP 入口：`443` / `80`
-- DNS：`172.30.0.2:53`（仅监听 Warden bridge 地址，不映射宿主机端口）
+- DNS：Warden 容器 IP:53（容器内监听 `0.0.0.0:53`，不映射宿主机端口）
 
 > 8080/1080 默认不映射到主机，避免把开放代理暴露到局域网。NAS 主机应用/容器通过 Docker bridge IP 访问；如确需主机映射，请在 Compose 中显式添加端口并配合规则/防火墙限制来源。
 

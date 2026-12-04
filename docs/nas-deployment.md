@@ -33,6 +33,8 @@ warden/
 
 镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，因此不需要提前 `chown` 绑定目录。`data/warden` 和 `data/postgres` 由 Docker 自动创建；`data/postgres` 的属主由 PostgreSQL entrypoint 处理。
 
+首次启动时，如果 `config/warden.toml` 不存在或为空，容器会自动从镜像内的默认配置生成该文件；之后可以直接编辑 `config/warden.toml`。`./config` 以可写方式挂载。
+
 > 以 root 运行会降低容器隔离性。如果更看重安全，可以改为非 root 镜像并自行调整数据目录属主。
 
 如果是从旧版本（命名卷 `pg_data` / `warden_data`）升级，数据不会自动出现在 `data/` 下，需要先停机迁移：
@@ -107,10 +109,10 @@ proxy_listen = "0.0.0.0:443"
 http_listen = "0.0.0.0:80"
 http_proxy_listen = "0.0.0.0:8080"
 socks5_listen = "0.0.0.0:1080"
-dns_listen = "172.30.0.2:53"
+dns_listen = "0.0.0.0:53"
 ```
 
-DNS 只监听 Warden 的 bridge 地址 `172.30.0.2:53`，不发布到宿主机，因此不会和宿主机已有的 DNS 服务冲突。宿主机和同一 Docker 网络内的容器可以直接使用 `172.30.0.2:53`；如果希望局域网设备统一使用 Warden DNS，可以让现有 DNS 服务器把请求转发到 `172.30.0.2:53`。
+DNS 在容器内监听 `0.0.0.0:53`，不发布到宿主机，因此不会和宿主机已有的 DNS 服务冲突。客户端使用 Warden 容器的 bridge IP:53；同一 Docker 网络内的容器也可以直接用服务名 `warden`。如果希望局域网设备统一使用 Warden DNS，可以让现有 DNS 服务器把请求转发到 Warden 的 bridge IP:53。
 
 ## 5. 安装 CA
 
@@ -128,12 +130,12 @@ DNS 只监听 Warden 的 bridge 地址 `172.30.0.2:53`，不发布到宿主机�
 
 ### DNS 方式
 
-把目标容器/主机的 DNS 改为 `172.30.0.2`（Warden 的 bridge 地址，端口 53）。该地址不会发布到宿主机，因此不会与宿主机已有 DNS 冲突。`unified_egress` 模式下 Warden 对代理域名返回 `proxy_answer_ip`；`on_demand_proxy` 模式下默认返回真实 IP，只有策略指定的域名返回代理地址。
+把目标容器/主机的 DNS 改为 Warden 容器的 bridge IP（端口 53）。该端口不会发布到宿主机，因此不会与宿主机已有 DNS 冲突；同一 Docker 网络内的容器可以直接使用 `warden`。`unified_egress` 模式下 Warden 对代理域名返回 `proxy_answer_ip`；`on_demand_proxy` 模式下默认返回真实 IP，只有策略指定的域名返回代理地址。
 
 验证：
 
 ```bash
-dig @172.30.0.2 example.com
+dig @<warden-ip> example.com
 ```
 
 ### 显式代理方式
@@ -200,7 +202,7 @@ docker compose up -d
 | HTTPS 被 L4 转发而非 MITM | 是否有生效 CA；客户端 ALPN 是否含 http/1.1 或 h2；ECH；逃生模式；MITM 失败绕过缓存 |
 | 客户端证书错误 | CA 是否安装到正确信任库；是否下载当前激活 CA；主机名是否匹配 |
 | 502/504 | `egress_ip` 是否可绑定；上游 DNS/网络；连接超时配置 |
-| DNS 无响应 | 客户端是否使用 `172.30.0.2:53`；客户端所在网络能否访问 `warden_net`；warden 容器是否 healthy |
+| DNS 无响应 | 客户端是否使用 Warden 容器 IP:53；客户端所在网络能否访问 `warden_net`；warden 容器是否 healthy |
 | 登录后仍跳登录页 | 是否通过同一域名访问 UI 与 API；Cookie 是否被 Secure 设置阻断（HTTP 下需 `cookie_secure=false`） |
 | Body 无内容 | 超过 8 MiB 被截断；日配额耗尽（`omitted=true`）；二进制不生成预览但仍可下载 |
 | 8080/1080 不可达 | 是否发布端口；bridge IP 是否正确；防火墙是否放行 |

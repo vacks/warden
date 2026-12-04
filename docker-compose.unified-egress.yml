@@ -39,8 +39,9 @@ services:
       WARDEN_DEPLOYMENT__PROXY_ANSWER_IP: 172.30.0.2
       # EDIT: fixed macvlan address, must match the egress ipv4_address.
       WARDEN_DEPLOYMENT__EGRESS_IP: 192.0.2.50
+    # config/warden.toml is created from the image's default on first start.
     volumes:
-      - ./config:/etc/warden:ro
+      - ./config:/etc/warden
       - ./data/warden:/var/lib/warden
     ports:
       - "443:443"

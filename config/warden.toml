@@ -16,8 +16,10 @@ mode = "on_demand_proxy"
 api_listen = "0.0.0.0:8443"
 # proxy_listen = "0.0.0.0:443"
 # http_listen = "0.0.0.0:80"
-# Listen on 5353 inside the container; Compose maps host 53 to it.
-dns_listen = "0.0.0.0:5353"
+# Listen only on Warden's bridge address, port 53. This avoids the host's
+# DNS server and Docker's embedded DNS (127.0.0.11:53). Clients use this
+# address directly; the port is not published to the host.
+dns_listen = "172.30.0.2:53"
 # socks5_listen = "0.0.0.0:1080"
 # http_proxy_listen = "0.0.0.0:8080"
 

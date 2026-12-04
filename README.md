@@ -63,7 +63,7 @@ docker compose up -d
 - HTTP 代理：`<warden>:8080`
 - SOCKS5：`<warden>:1080`
 - DNS 引导的 HTTPS / HTTP 入口：`443` / `80`
-- DNS：`53`（容器内监听 5353，Compose 映射到主机 53）
+- DNS：`172.30.0.2:53`（仅监听 Warden bridge 地址，不映射宿主机端口）
 
 > 8080/1080 默认不映射到主机，避免把开放代理暴露到局域网。NAS 主机应用/容器通过 Docker bridge IP 访问；如确需主机映射，请在 Compose 中显式添加端口并配合规则/防火墙限制来源。
 

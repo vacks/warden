@@ -38,13 +38,12 @@ services:
       - "127.0.0.1:8443:8443"
       - "443:443"
       - "80:80"
-      - "53:5353/udp"
-      - "53:5353/tcp"
     depends_on:
       postgres:
         condition: service_healthy
     networks:
-      - warden_net
+      warden_net:
+        ipv4_address: 172.30.0.2
     tmpfs:
       - /tmp
     healthcheck:
@@ -75,5 +74,10 @@ services:
       - ALL
 
 networks:
+  # EDIT if 172.30.0.0/24 conflicts with your LAN or another Docker network.
+  # Warden's DNS listens on 172.30.0.2:53; do not publish port 53 on the host.
   warden_net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

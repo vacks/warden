@@ -46,8 +46,6 @@ services:
       - "127.0.0.1:8443:8443"
       - "443:443"
       - "80:80"
-      - "53:5353/udp"
-      - "53:5353/tcp"
     depends_on:
       postgres:
         condition: service_healthy

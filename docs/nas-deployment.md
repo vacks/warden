@@ -93,7 +93,7 @@ docker compose -f docker-compose.unified-egress.yml up -d
 
 通用生产建议：
 
-1. 将 `8443` 只绑定到内网管理地址，或通过 nginx/VPN 暴露。
+1. 管理 API 不发布到宿主机，统一通过 web 的 `3000` 端口访问；不要把 `3000` 暴露到公网。
 2. 不要映射 `8080`/`1080` 到公网；NAS 主机应用通过 bridge IP 访问。
 3. 设置固定 IP 或使用 Docker DNS 名称；不要依赖会变化的容器 IP。
 4. 如 NAS 上还有其他不可信容器，修改 Compose 里的 `POSTGRES_PASSWORD`，并同步修改 `config/warden.toml` 中 `[database] url`。
@@ -153,10 +153,10 @@ export ALL_PROXY=socks5h://<warden-ip>:1080
 # 登录
 curl -c cookies.txt -H 'content-type: application/json' \
   -d '{"username":"admin","password":"admin"}' \
-  http://<warden-ip>:8443/api/v1/auth/login
+  http://<warden-ip>:3000/api/v1/auth/login
 
 # 概览
-curl -b cookies.txt http://<warden-ip>:8443/api/v1/dashboard
+curl -b cookies.txt http://<warden-ip>:3000/api/v1/dashboard
 
 # HTTPS（信任 CA 后）
 curl --cacert warden-ca.pem https://example.com/
@@ -179,7 +179,7 @@ docker compose exec warden warden panic --relay
 
 # 恢复
 curl -b cookies.txt -H 'content-type: application/json' \
-  -d '{"mode":"normal"}' http://<warden-ip>:8443/api/v1/system/escape
+  -d '{"mode":"normal"}' http://<warden-ip>:3000/api/v1/system/escape
 ```
 
 `escape.json` 写入 `data/warden`，2 秒内被 proxy/DNS 轮询生效，重启后保留。逃生模式不需要数据库或 API 可用。

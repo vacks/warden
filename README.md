@@ -59,7 +59,7 @@ docker compose up -d
 `docker-compose.yml` 直接使用 GHCR 上的 `ghcr.io/vacks/warden:latest` 与 `ghcr.io/vacks/warden-web:latest`，不需要 `.env`。Warden 应用设置都在 `config/warden.toml`（数据库地址、DNS 监听、可信代理等）；Compose 只保留端口、绑定目录和 PostgreSQL 容器参数。数据库和 Warden 数据分别保存在 `./data/postgres` 和 `./data/warden`。镜像默认以 root 运行（Dockerfile `USER 0`），使用 Docker 默认能力，避免绑定目录的属主/权限问题。
 
 - UI：<http://localhost:3000>（初始账号 `admin` / `admin`，登录后可在设置中改密）
-- API：<http://localhost:8443/healthz>
+- API（经 Web 反向代理）：<http://localhost:3000/healthz>
 - HTTP 代理：`<warden>:8080`
 - SOCKS5：`<warden>:1080`
 - DNS 引导的 HTTPS / HTTP 入口：`443` / `80`
@@ -76,14 +76,14 @@ docker compose up -d
 ```bash
 curl -c cookies.txt -H 'content-type: application/json' \
   -d '{"username":"admin","password":"admin"}' \
-  http://localhost:8443/api/v1/auth/login
+  http://localhost:3000/api/v1/auth/login
 
 curl -b cookies.txt -H 'content-type: application/json' \
   -d '{"common_name":"Warden Root CA","key_type":"ecdsa-p256","validity_days":3650}' \
-  http://localhost:8443/api/v1/ca/generate
+  http://localhost:3000/api/v1/ca/generate
 
 curl -b cookies.txt -o warden-ca.pem \
-  http://localhost:8443/api/v1/ca/active/download
+  http://localhost:3000/api/v1/ca/active/download
 ```
 
 CA 私钥仅以 XChaCha20-Poly1305 密文存入 PostgreSQL；主密钥默认位于 `/var/lib/warden/master.key`，可用 `ca.master_key_file` 或 `WARDEN_CA__MASTER_KEY`（64 hex）指定。**备份时必须同时备份数据库与主密钥，否则 CA 私钥不可恢复。**

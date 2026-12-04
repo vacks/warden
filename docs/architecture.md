@@ -158,7 +158,7 @@ docs/                # 设计文档
 | 443 | TCP | HTTPS MITM |
 | 1080 | TCP | SOCKS5（v1 支持 CONNECT；UDP ASSOCIATE 后续） |
 | 8080 | TCP | HTTP 代理（CONNECT + 普通请求） |
-| 8443 | TCP | 管理 API（仅内网）与受认证的 `/metrics` |
+| 8443 | TCP | 管理 API（容器内，由 web 反向代理）与受认证的 `/metrics` |
 
 v1 **不监听 UDP 443**，不做 HTTP/3。
 
@@ -636,7 +636,7 @@ group:广告域名组          引用共享对象组
 - 每个部署实例单管理员；`users` 表保留角色字段作为可选扩展，不做多用户 UI；
 - API 绑定地址由配置决定；当前没有内置 IP allowlist，依赖容器端口绑定、防火墙和反向代理限制来源；
 - CA：`GET /api/v1/ca`、`POST /api/v1/ca/generate`、`POST /api/v1/ca/upload`、`POST /api/v1/ca/{id}/activate`、`GET /api/v1/ca/active/download`（仅证书，不含私钥）；
-  - 这些接口受会话认证保护并写入管理审计；部署时不要把 `8443` 暴露到不可信网络。
+  - 这些接口受会话认证保护并写入管理审计；`8443` 仅在容器网络内，管理入口经 web 反向代理，部署时不要把管理端口暴露到不可信网络。
 - 运维：`POST /api/v1/system/escape`（`mode=direct|relay`，对应两种逃生方式）；
 - 代理端口：无内置认证或来源白名单；默认不映射到主机，仅容器网络可达，必须通过网络/防火墙限制来源；
 - 流量/连接/流/DNS 查询使用 keyset 游标分页，不使用 OFFSET；新增 `/api/v1/live` WebSocket 实时推送与 `/api/v1/live/recent` 最近摘要回填。`all` 模式下代理与 API 共享进程内 LiveHub；`api`/`proxy` 分离部署时不跨进程推送。

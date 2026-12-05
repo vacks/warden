@@ -26,6 +26,7 @@ let manualClose = false
 let attempt = 0
 let clearedThrough = 0
 let initialPromise: Promise<void> | null = null
+let authProbed = false
 
 const stateRank: Record<LiveState, number> = {
   received: 0,
@@ -156,6 +157,12 @@ function handleMessage(raw: MessageEvent) {
 function scheduleReconnect() {
   window.clearTimeout(reconnectTimer)
   attempt++
+  if (attempt >= 2 && !authProbed) {
+    authProbed = true
+    // A failed WebSocket handshake can mean the session expired. Probing a
+    // protected endpoint lets api() redirect to the login page.
+    void api('/api/v1/system/info').catch(() => {})
+  }
   const delay = Math.min(10_000, 800 * 1.6 ** Math.min(attempt, 6))
   reconnectTimer = window.setTimeout(() => connect(), delay)
 }
@@ -173,6 +180,7 @@ function connect() {
     connecting.value = false
     lastError.value = ''
     attempt = 0
+    authProbed = false
     if (paused.value) ws.send(JSON.stringify({ type: 'pause' }))
     if (loaded.value) {
       void syncRecent(MAX_ROWS, false)

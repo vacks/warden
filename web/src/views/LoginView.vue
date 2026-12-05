@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Eye, EyeOff, Languages, LockKeyhole, Moon, ShieldCheck, Sun, UserRound } from '@lucide/vue'
 
@@ -10,7 +10,9 @@ import { useTheme } from '../lib/theme'
 
 const router = useRouter()
 const route = useRoute()
-const version = __APP_VERSION__
+const webVersion = __APP_VERSION__
+const serverVersion = ref('')
+const version = computed(() => serverVersion.value || webVersion)
 const { t, locale, toggle: toggleLocale } = useI18n()
 const { theme, toggle: toggleTheme } = useTheme()
 
@@ -20,6 +22,17 @@ const showPassword = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const hint = computed(() => t('login.defaultHint'))
+
+onMounted(async () => {
+  try {
+    const response = await fetch('/healthz')
+    if (!response.ok) return
+    const info = (await response.json()) as { version?: string }
+    if (info.version) serverVersion.value = info.version
+  } catch {
+    // Fall back to the web build version when the API is unavailable.
+  }
+})
 
 async function submit() {
   if (submitting.value) return

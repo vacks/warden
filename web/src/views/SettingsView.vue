@@ -17,6 +17,7 @@ const savingEscape = ref(false)
 const savingSystem = ref(false)
 const settingsLoaded = ref(false)
 const restartRequired = ref(false)
+const runningMode = ref<string | null>(null)
 interface SystemForm {
   deployment_mode: string
   proxy_answer_ip: string
@@ -65,6 +66,11 @@ const egressResult = ref('')
 
 const endpoints = computed(() => Object.entries(settings.value?.servers ?? {}))
 const escapeOptions = ['normal', 'direct', 'relay']
+const runningModeLabel = computed(() => {
+  if (runningMode.value === 'unified_egress') return t('settings.modeUnified')
+  if (runningMode.value === 'on_demand_proxy') return t('settings.modeOnDemand')
+  return '—'
+})
 
 function escapeLabel(mode: string) {
   return t(`settings.escapeMode.${mode}`)
@@ -75,12 +81,14 @@ async function load() {
   error.value = ''
   settingsLoaded.value = false
   try {
-    const [config, escapeInfo] = await Promise.all([
+    const [config, escapeInfo, systemInfo] = await Promise.all([
       api<SettingsResponse>('/api/v1/settings'),
       api<{ mode: string }>('/api/v1/system/escape'),
+      api<{ mode?: string }>('/api/v1/system/info'),
     ])
     settings.value = config
     escape.value = escapeInfo.mode
+    runningMode.value = systemInfo.mode ?? null
     restartRequired.value = Boolean(config.restart_required)
     settingsLoaded.value = true
     systemForm.value = {
@@ -252,6 +260,10 @@ onMounted(load)
                 <option value="on_demand_proxy">{{ t('settings.modeOnDemand') }}</option>
                 <option value="unified_egress">{{ t('settings.modeUnified') }}</option>
               </select>
+              <span class="mt-1 block text-[10px] text-muted">
+                {{ t('settings.runningMode') }}: {{ runningModeLabel }}
+                <template v-if="restartRequired"> · {{ t('settings.pendingRestart') }}</template>
+              </span>
             </label>
             <label class="block">
               <span class="field-label">{{ t('settings.proxyAnswerIp') }}</span>

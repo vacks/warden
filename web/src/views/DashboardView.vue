@@ -34,6 +34,7 @@ const rangeOptions = computed(() => [
   { value: 168 as const, label: t('dashboard.range7d') },
 ])
 
+const heroHealthy = computed(() => Boolean(data.value) && !error.value)
 const heroMode = computed(() => {
   if (data.value?.mode === 'unified_egress') return t('topbar.mode.unified')
   if (data.value?.mode === 'on_demand_proxy') return t('topbar.mode.onDemand')
@@ -224,6 +225,7 @@ async function load(showLoading = true) {
     if (seq !== loadSeq) return
     data.value = response
     if (range.value === 24) series.value = response.series
+    else void loadSeries(range.value)
   } catch (cause) {
     if (seq === loadSeq) error.value = cause instanceof ApiError ? cause.message : t('common.error')
   } finally {
@@ -236,13 +238,14 @@ async function load(showLoading = true) {
 
 let seriesSeq = 0
 async function loadSeries(hours: 24 | 168) {
-  range.value = hours
   const seq = ++seriesSeq
   try {
     const response = await api<{ series: SeriesPoint[] }>(`/api/v1/dashboard/series?hours=${hours}`)
-    if (seq === seriesSeq) series.value = response.series
+    if (seq !== seriesSeq) return
+    series.value = response.series
+    range.value = hours
   } catch {
-    // Keep the existing series if the refresh fails.
+    // Keep the existing range and series if the request fails.
   }
 }
 
@@ -267,14 +270,15 @@ onBeforeUnmount(() => {
       <div class="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
         <div class="flex items-start gap-4">
           <div class="hero-status-icon">
-            <CheckCircle2 class="h-7 w-7" :stroke-width="2" />
+            <CheckCircle2 v-if="heroHealthy" class="h-7 w-7" :stroke-width="2" />
+            <ShieldAlert v-else class="h-7 w-7" :stroke-width="2" />
           </div>
           <div class="min-w-0">
             <p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">
               {{ t('dashboard.eyebrow') }}
             </p>
             <p class="mt-2 truncate text-[17px] font-medium text-white/90 sm:text-[20px]">
-              {{ t('dashboard.hero.listening') }}
+              {{ t(heroHealthy ? 'dashboard.hero.listening' : 'dashboard.hero.unavailable') }}
             </p>
             <div class="mt-3 flex flex-wrap items-center gap-2">
               <span class="hero-pill">

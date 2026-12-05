@@ -104,6 +104,19 @@ onMounted(load)
 
     <section class="card p-5">
       <form class="space-y-4" @submit.prevent="save">
+        <label class="flex items-start gap-3 rounded-xl border border-line bg-surface-2/40 p-3">
+          <input
+            v-model="form.enabled"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+            :disabled="loading"
+          />
+          <span>
+            <span class="field-label">{{ t('retention.enabled') }}</span>
+            <span class="mt-1 block text-[11px] leading-5 text-muted">{{ t('retention.enabledHint') }}</span>
+          </span>
+        </label>
+
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label v-for="field in fields" :key="field.key" class="block">
             <span class="field-label">{{ t(field.labelKey) }}</span>

@@ -359,17 +359,28 @@ export const auth = {
   checked: authChecked,
   authenticated: computed(() => user.value !== null),
   async refresh(): Promise<SessionUser | null> {
-    try {
-      user.value = await api<SessionUser>('/api/v1/auth/me')
-    } catch (error) {
-      user.value = null
-      if (!(error instanceof ApiError) || error.status !== 401) {
-        // Keep the app usable if the API is briefly unavailable; the route guard
-        // still requires a confirmed session.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        user.value = await api<SessionUser>('/api/v1/auth/me')
+        authChecked.value = true
+        return user.value
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          user.value = null
+          authChecked.value = true
+          return null
+        }
+        if (attempt === 2) {
+          user.value = null
+          // Do not mark the check as complete on a network failure; the login
+          // route can retry once the API is reachable again.
+          authChecked.value = false
+          return null
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)))
       }
     }
-    authChecked.value = true
-    return user.value
+    return null
   },
   async login(username: string, password: string) {
     const result = await api<{ user: SessionUser }>('/api/v1/auth/login', {

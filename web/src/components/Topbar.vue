@@ -17,6 +17,7 @@ const { theme, toggle: toggleTheme } = useTheme()
 
 const title = computed(() => t(String(route.meta.title ?? 'nav.dashboard')))
 const mode = ref<'onDemand' | 'unified' | null>(null)
+const online = ref<boolean | null>(null)
 const modeLabel = computed(() => (mode.value ? t(`topbar.mode.${mode.value}`) : '—'))
 const menuOpen = ref(false)
 const search = ref('')
@@ -27,11 +28,13 @@ async function loadMode() {
   if (!user.value) return
   try {
     const data = await api<{ mode?: string }>('/api/v1/system/info')
+    online.value = true
     if (data.mode === 'unified_egress') mode.value = 'unified'
     else if (data.mode === 'on_demand_proxy') mode.value = 'onDemand'
     else mode.value = null
   } catch {
-    // Keep the last known value while the API is starting. api() handles 401s.
+    online.value = false
+    // Keep the last known mode while the API is starting. api() handles 401s.
   }
 }
 
@@ -119,9 +122,12 @@ function openPassword() {
         <span class="text-muted">{{ modeLabel }}</span>
       </span>
 
-      <span class="pill hidden border border-line bg-surface lg:inline-flex">
-        <span class="pulse-dot"></span>
-        <span class="text-muted">{{ t('topbar.online') }}</span>
+      <span v-if="online !== null" class="pill hidden border border-line bg-surface lg:inline-flex">
+        <span
+          class="h-1.5 w-1.5 rounded-full"
+          :style="{ background: online ? 'var(--accent)' : 'var(--warning)' }"
+        ></span>
+        <span class="text-muted">{{ t(online ? 'topbar.online' : 'topbar.offline') }}</span>
       </span>
 
       <button

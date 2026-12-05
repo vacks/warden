@@ -1679,6 +1679,7 @@ async fn system_settings_payload(
     state: &AppState,
     supplied: Option<Value>,
 ) -> Result<Value, ApiError> {
+    let is_update = supplied.is_some();
     let stored = match supplied {
         Some(value) => Some(value),
         None => state
@@ -1691,8 +1692,14 @@ async fn system_settings_payload(
     let mut restart_required = false;
     if let Some(value) = &stored {
         restart_required = !system_settings_equal(&state.config, value);
-        apply_system_settings(&mut effective, value)
-            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let mut candidate = effective.clone();
+        match apply_system_settings(&mut candidate, value) {
+            Ok(()) => effective = candidate,
+            Err(error) if is_update => {
+                return Err(ApiError::bad_request(error.to_string()));
+            }
+            Err(error) => tracing::warn!(%error, "invalid persisted system settings"),
+        }
     }
     Ok(json!({
         "settings": system_settings_json(&effective),

@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import { ApiError, api, type GroupRow, type RuleRow } from '../lib/api'
 import { useI18n } from '../lib/i18n'
+import { invalidateRuleNames } from '../lib/rule-names'
 import { randomKey } from '../lib/random'
 import { actionStyle } from '../lib/ui'
 import { toast } from '../lib/toast'
@@ -963,6 +964,7 @@ async function saveRule() {
       await api('/api/v1/rules', { method: 'POST', body: JSON.stringify(body) })
     }
     ruleOpen.value = false
+    invalidateRuleNames()
     toast.success(t('rules.saved'))
     await load()
   } catch (cause) {
@@ -989,6 +991,7 @@ async function removeRule(row: RuleRow) {
   if (!window.confirm(t('rules.deleteConfirm'))) return
   try {
     await api(`/api/v1/rules/${row.id}`, { method: 'DELETE' })
+    invalidateRuleNames()
     toast.success(t('rules.deleted'))
     await load()
   } catch (cause) {

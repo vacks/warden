@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { Archive, Clock3, Database, FileText, Globe2, RefreshCw, Save } from '@lucide/vue'
 
-import PageHeader from '../components/PageHeader.vue'
 import { ApiError, api, type RetentionSettings } from '../lib/api'
 import { formatBytes, formatNumber } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -171,17 +170,6 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-[1080px]">
-    <PageHeader :eyebrow="t('nav.system')" :title="t('retention.title')" :subtitle="t('retention.subtitle')">
-      <template #actions>
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="load">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" :stroke-width="1.8" />
-        </button>
-        <button type="button" class="btn btn-primary btn-sm" :disabled="saving || loading" @click="save">
-          <Save class="h-3.5 w-3.5" :stroke-width="1.8" /> {{ t('common.save') }}
-        </button>
-      </template>
-    </PageHeader>
-
     <p v-if="error" class="error-banner mb-3">{{ error }}</p>
 
     <section class="mb-4">

@@ -208,12 +208,13 @@ async function checkEgress() {
     const query = egressIp ? `?egress_ip=${encodeURIComponent(egressIp)}` : ''
     const result = await api<{
       configured_egress_ip?: string | null
+      target?: string | null
       ok: boolean
       local_addr?: string | null
       error?: string | null
     }>(`/api/v1/system/egress-check${query}`)
     egressResult.value = result.ok
-      ? `OK · ${result.local_addr}`
+      ? `OK · ${result.local_addr}${result.target ? ` · ${result.target}` : ''}`
       : egressErrorText(result.error)
   } catch (cause) {
     egressResult.value = cause instanceof ApiError ? cause.message : t('common.error')

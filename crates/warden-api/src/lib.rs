@@ -1366,52 +1366,110 @@ struct EgressCheckParams {
     egress_ip: Option<std::net::IpAddr>,
 }
 
+async fn probe_egress(
+    source: std::net::IpAddr,
+    target: std::net::SocketAddr,
+) -> Result<String, String> {
+    if source.is_ipv4() != target.is_ipv4() {
+        return Err("egress IP and target address families differ".to_string());
+    }
+    let socket = if target.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()
+    } else {
+        tokio::net::TcpSocket::new_v6()
+    }
+    .map_err(|error| format!("cannot create socket: {error}"))?;
+    socket
+        .bind(std::net::SocketAddr::new(source, 0))
+        .map_err(|error| format!("cannot bind egress IP: {error}"))?;
+    match tokio::time::timeout(std::time::Duration::from_secs(4), socket.connect(target)).await {
+        Ok(Ok(stream)) => stream
+            .local_addr()
+            .map(|addr| addr.to_string())
+            .map_err(|error| error.to_string()),
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err("connect timed out".to_string()),
+    }
+}
+
 async fn egress_check(
     State(state): State<AppState>,
     Query(params): Query<EgressCheckParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let target = params.target.unwrap_or_else(|| "1.1.1.1:443".to_string());
-    let target: std::net::SocketAddr = target
-        .parse()
-        .map_err(|_| ApiError::bad_request("target must be an IP:port socket address"))?;
     let egress = params.egress_ip.or(state.config.deployment.egress_ip);
-    let result = if let Some(source) = egress {
-        if source.is_ipv4() != target.is_ipv4() {
-            Err("egress IP and target address families differ".to_string())
-        } else {
-            match if target.is_ipv4() {
-                tokio::net::TcpSocket::new_v4()
-            } else {
-                tokio::net::TcpSocket::new_v6()
-            } {
-                Ok(socket) => match socket.bind(std::net::SocketAddr::new(source, 0)) {
-                    Ok(()) => match tokio::time::timeout(
-                        std::time::Duration::from_secs(5),
-                        socket.connect(target),
-                    )
-                    .await
-                    {
-                        Ok(Ok(stream)) => stream
-                            .local_addr()
-                            .map(|addr| addr.to_string())
-                            .map_err(|error| error.to_string()),
-                        Ok(Err(error)) => Err(error.to_string()),
-                        Err(_) => Err("connect timed out".to_string()),
-                    },
-                    Err(error) => Err(format!("cannot bind egress IP: {error}")),
-                },
-                Err(error) => Err(format!("cannot create socket: {error}")),
-            }
-        }
+    let Some(source) = egress else {
+        return Ok(Json(json!({
+            "configured_egress_ip": null,
+            "target": null,
+            "ok": false,
+            "local_addr": null,
+            "error": "no egress_ip configured",
+            "attempts": [],
+        })));
+    };
+    let targets = match params.target {
+        Some(value) => vec![
+            value
+                .parse::<std::net::SocketAddr>()
+                .map_err(|_| ApiError::bad_request("target must be an IP:port socket address"))?,
+        ],
+        // A single public IP can be blocked on some networks even when the
+        // egress binding itself works. Try a few independent destinations.
+        None => ["223.5.5.5:443", "1.1.1.1:443", "8.8.8.8:443"]
+            .into_iter()
+            .filter_map(|value| value.parse::<std::net::SocketAddr>().ok())
+            .collect(),
+    };
+    let mut attempts = Vec::new();
+    for target in targets {
+        let result = probe_egress(source, target).await;
+        attempts.push((target, result));
+    }
+    let attempts_json: Vec<Value> = attempts
+        .iter()
+        .map(|(target, result)| {
+            json!({
+                "target": target.to_string(),
+                "ok": result.is_ok(),
+                "local_addr": result.as_ref().ok(),
+                "error": result.as_ref().err(),
+            })
+        })
+        .collect();
+    if let Some((target, result)) = attempts.iter().find(|(_, result)| result.is_ok()) {
+        return Ok(Json(json!({
+            "configured_egress_ip": source.to_string(),
+            "target": target.to_string(),
+            "ok": true,
+            "local_addr": result.as_ref().ok(),
+            "error": null,
+            "attempts": attempts_json,
+        })));
+    }
+    let all_timeouts = attempts
+        .iter()
+        .all(|(_, result)| matches!(result, Err(error) if error.as_str() == "connect timed out"));
+    let error = if all_timeouts {
+        "connect timed out".to_string()
     } else {
-        Err("no egress_ip configured".to_string())
+        attempts
+            .iter()
+            .filter_map(|(target, result)| {
+                result
+                    .as_ref()
+                    .err()
+                    .map(|error| format!("{}: {error}", target))
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
     };
     Ok(Json(json!({
-        "configured_egress_ip": egress.map(|ip| ip.to_string()),
-        "target": target.to_string(),
-        "ok": result.is_ok(),
-        "local_addr": result.as_ref().ok(),
-        "error": result.as_ref().err(),
+        "configured_egress_ip": source.to_string(),
+        "target": attempts.first().map(|(target, _)| target.to_string()),
+        "ok": false,
+        "local_addr": null,
+        "error": error,
+        "attempts": attempts_json,
     })))
 }
 

@@ -1,4 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
+use sqlx::Row;
 
 use crate::Store;
 
@@ -11,6 +12,26 @@ pub struct RetentionReport {
     pub streams: u64,
     pub dns_queries: u64,
     pub audit_log: u64,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct RetentionStats {
+    pub transactions: i64,
+    pub connections: i64,
+    pub transaction_details: i64,
+    pub expired_transactions: i64,
+    pub expired_connections: i64,
+    pub expired_transaction_details: i64,
+    pub bodies: i64,
+    pub body_bytes: i64,
+    pub expired_bodies: i64,
+    pub streams: i64,
+    pub expired_streams: i64,
+    pub dns_queries: i64,
+    pub expired_dns_queries: i64,
+    pub audit_log: i64,
+    pub expired_audit_log: i64,
+    pub database_bytes: i64,
 }
 
 impl Store {
@@ -170,5 +191,108 @@ impl Store {
         self.drop_old_partitions("audit_log", cutoff).await?;
         let rows = self.delete_before_in_batches("audit_log", cutoff).await?;
         Ok(rows)
+    }
+
+    /// Current row counts, sizes and expired-row estimates for the retention
+    /// page. Counts are exact; the page is loaded on demand rather than polled.
+    pub async fn retention_stats(
+        &self,
+        metadata_days: i64,
+        body_days: i64,
+        dns_days: i64,
+        audit_days: i64,
+    ) -> anyhow::Result<RetentionStats> {
+        let metadata_days = metadata_days.clamp(1, 3650) as i32;
+        let body_days = body_days.clamp(1, 3650) as i32;
+        let dns_days = dns_days.clamp(1, 3650) as i32;
+        let audit_days = audit_days.clamp(1, 3650) as i32;
+
+        let metadata = sqlx::query(
+            "SELECT
+                (SELECT count(*) FROM transactions) AS transactions,
+                (SELECT count(*) FROM connections) AS connections,
+                (SELECT count(*) FROM transaction_details) AS transaction_details,
+                (SELECT count(*) FROM transactions
+                 WHERE ts < now() - make_interval(days => $1)) AS expired_transactions,
+                (SELECT count(*) FROM connections
+                 WHERE ts < now() - make_interval(days => $1)) AS expired_connections,
+                (SELECT count(*) FROM transaction_details
+                 WHERE ts < now() - make_interval(days => $1)) AS expired_transaction_details",
+        )
+        .bind(metadata_days)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let body = sqlx::query(
+            "SELECT
+                count(*) AS bodies,
+                coalesce(sum(wire_size), 0)::bigint AS body_bytes,
+                count(*) FILTER (
+                    WHERE ts < now() - make_interval(days => $1)
+                ) AS expired_bodies
+             FROM bodies",
+        )
+        .bind(body_days)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let streams = sqlx::query(
+            "SELECT
+                count(*) AS streams,
+                count(*) FILTER (
+                    WHERE ts < now() - make_interval(days => $1)
+                ) AS expired_streams
+             FROM streams",
+        )
+        .bind(body_days)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let dns = sqlx::query(
+            "SELECT
+                count(*) AS dns_queries,
+                count(*) FILTER (
+                    WHERE ts < now() - make_interval(days => $1)
+                ) AS expired_dns_queries
+             FROM dns_queries",
+        )
+        .bind(dns_days)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let audit = sqlx::query(
+            "SELECT
+                count(*) AS audit_log,
+                count(*) FILTER (
+                    WHERE ts < now() - make_interval(days => $1)
+                ) AS expired_audit_log
+             FROM audit_log",
+        )
+        .bind(audit_days)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let database_bytes: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+            .fetch_one(&self.pool)
+            .await?;
+
+        Ok(RetentionStats {
+            transactions: metadata.get("transactions"),
+            connections: metadata.get("connections"),
+            transaction_details: metadata.get("transaction_details"),
+            expired_transactions: metadata.get("expired_transactions"),
+            expired_connections: metadata.get("expired_connections"),
+            expired_transaction_details: metadata.get("expired_transaction_details"),
+            bodies: body.get("bodies"),
+            body_bytes: body.get("body_bytes"),
+            expired_bodies: body.get("expired_bodies"),
+            streams: streams.get("streams"),
+            expired_streams: streams.get("expired_streams"),
+            dns_queries: dns.get("dns_queries"),
+            expired_dns_queries: dns.get("expired_dns_queries"),
+            audit_log: audit.get("audit_log"),
+            expired_audit_log: audit.get("expired_audit_log"),
+            database_bytes,
+        })
     }
 }

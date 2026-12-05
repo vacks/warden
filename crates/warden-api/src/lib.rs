@@ -91,6 +91,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/settings/retention",
             get(get_retention).put(update_retention),
         )
+        .route("/api/v1/retention/stats", get(retention_stats))
         .route("/api/v1/audit", get(list_audit))
         .route("/api/v1/ca", get(list_ca))
         .route("/api/v1/ca/generate", post(generate_ca))
@@ -1540,6 +1541,47 @@ fn default_interval() -> u64 {
 
 async fn get_retention(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     Ok(Json(effective_retention(&state).await?))
+}
+
+async fn retention_stats(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let retention = effective_retention(&state).await?;
+    let days = |key: &str| retention.get(key).and_then(Value::as_i64).unwrap_or(1);
+    let stats = state
+        .store
+        .retention_stats(
+            days("metadata_days"),
+            days("body_days"),
+            days("dns_days"),
+            days("audit_days"),
+        )
+        .await
+        .map_err(ApiError::store)?;
+    Ok(Json(json!({
+        "database_bytes": stats.database_bytes,
+        "metadata": {
+            "transactions": stats.transactions,
+            "connections": stats.connections,
+            "details": stats.transaction_details,
+            "expired_transactions": stats.expired_transactions,
+            "expired_connections": stats.expired_connections,
+            "expired_details": stats.expired_transaction_details,
+        },
+        "body": {
+            "rows": stats.bodies,
+            "bytes": stats.body_bytes,
+            "expired_rows": stats.expired_bodies,
+            "streams": stats.streams,
+            "expired_streams": stats.expired_streams,
+        },
+        "dns": {
+            "rows": stats.dns_queries,
+            "expired_rows": stats.expired_dns_queries,
+        },
+        "audit": {
+            "rows": stats.audit_log,
+            "expired_rows": stats.expired_audit_log,
+        },
+    })))
 }
 
 async fn update_retention(

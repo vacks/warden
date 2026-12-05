@@ -27,7 +27,7 @@ pub use query::{
     ConnectionListRow, CursorDirection, DashboardStats, Page, QueryCursor, TrafficQuery,
     TransactionDetail, TransactionListRow,
 };
-pub use retention::RetentionReport;
+pub use retention::{RetentionReport, RetentionStats};
 pub use rules::{NewRule, RuleGroupRow, RuleRow, RulesRevision};
 pub use stream::NewStream;
 

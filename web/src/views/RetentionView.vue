@@ -1,11 +1,33 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Archive, Clock3, Database, FileText, RefreshCw, Save } from '@lucide/vue'
+import { computed, onMounted, ref } from 'vue'
+import { Archive, Clock3, Database, FileText, Globe2, RefreshCw, Save } from '@lucide/vue'
 
 import PageHeader from '../components/PageHeader.vue'
 import { ApiError, api, type RetentionSettings } from '../lib/api'
+import { formatBytes, formatNumber } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { toast } from '../lib/toast'
+
+interface RetentionStats {
+  database_bytes: number
+  metadata: {
+    transactions: number
+    connections: number
+    details: number
+    expired_transactions: number
+    expired_connections: number
+    expired_details: number
+  }
+  body: {
+    rows: number
+    bytes: number
+    expired_rows: number
+    streams: number
+    expired_streams: number
+  }
+  dns: { rows: number; expired_rows: number }
+  audit: { rows: number; expired_rows: number }
+}
 
 const { t } = useI18n()
 const form = ref<RetentionSettings>({
@@ -16,6 +38,7 @@ const form = ref<RetentionSettings>({
   interval_secs: 3600,
   enabled: true,
 })
+const stats = ref<RetentionStats | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
@@ -27,11 +50,23 @@ const fields = [
   { key: 'audit_days' as const, labelKey: 'retention.auditDays', icon: FileText, tone: 'orange' },
 ]
 
+async function loadStats() {
+  try {
+    stats.value = await api<RetentionStats>('/api/v1/retention/stats')
+  } catch {
+    stats.value = null
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    form.value = await api<RetentionSettings>('/api/v1/settings/retention')
+    const [retention] = await Promise.all([
+      api<RetentionSettings>('/api/v1/settings/retention'),
+      loadStats(),
+    ])
+    form.value = retention
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : t('common.error')
   } finally {
@@ -48,6 +83,7 @@ async function save() {
       method: 'PUT',
       body: JSON.stringify(form.value),
     })
+    await loadStats()
     toast.success(t('retention.saved'))
   } catch (cause) {
     toast.error(cause instanceof ApiError ? cause.message : t('common.error'))
@@ -68,6 +104,67 @@ function toneStyle(tone: string) {
       return { background: 'var(--accent-soft)', color: 'var(--accent-strong)' }
   }
 }
+
+const statCards = computed(() => {
+  const s = stats.value
+  if (!s) return []
+  const metadataRows = s.metadata.transactions + s.metadata.connections + s.metadata.details
+  const metadataExpired =
+    s.metadata.expired_transactions + s.metadata.expired_connections + s.metadata.expired_details
+  const bodyExpired = s.body.expired_rows + s.body.expired_streams
+  return [
+    {
+      key: 'metadata',
+      title: t('retention.stats.metadata'),
+      icon: Database,
+      tone: 'blue',
+      value: formatNumber(metadataRows),
+      unit: t('retention.stats.rows'),
+      detail: t('retention.stats.metadataDetail', {
+        transactions: formatNumber(s.metadata.transactions),
+        connections: formatNumber(s.metadata.connections),
+      }),
+      days: form.value.metadata_days,
+      expired: metadataExpired,
+    },
+    {
+      key: 'body',
+      title: t('retention.stats.body'),
+      icon: Archive,
+      tone: 'teal',
+      value: formatBytes(s.body.bytes),
+      unit: '',
+      detail: t('retention.stats.bodyDetail', {
+        rows: formatNumber(s.body.rows),
+        streams: formatNumber(s.body.streams),
+      }),
+      days: form.value.body_days,
+      expired: bodyExpired,
+    },
+    {
+      key: 'dns',
+      title: t('retention.stats.dns'),
+      icon: Globe2,
+      tone: 'violet',
+      value: formatNumber(s.dns.rows),
+      unit: t('retention.stats.rows'),
+      detail: t('retention.stats.dnsDetail'),
+      days: form.value.dns_days,
+      expired: s.dns.expired_rows,
+    },
+    {
+      key: 'audit',
+      title: t('retention.stats.audit'),
+      icon: FileText,
+      tone: 'orange',
+      value: formatNumber(s.audit.rows),
+      unit: t('retention.stats.rows'),
+      detail: t('retention.stats.auditDetail'),
+      days: form.value.audit_days,
+      expired: s.audit.expired_rows,
+    },
+  ]
+})
 
 onMounted(load)
 </script>
@@ -100,6 +197,43 @@ onMounted(load)
           <span class="text-[10px] text-muted">{{ t('dashboard.ca.days') }}</span>
         </div>
       </article>
+    </section>
+
+    <section class="mb-4">
+      <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
+        <h2 class="text-[13px] font-semibold text-text">{{ t('retention.stats.title') }}</h2>
+        <span v-if="stats" class="text-[10px] text-muted">
+          {{ t('retention.stats.database', { size: formatBytes(stats.database_bytes) }) }}
+        </span>
+      </div>
+      <div v-if="statCards.length" class="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
+        <article v-for="card in statCards" :key="card.key" class="card p-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-medium text-muted">{{ card.title }}</span>
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl" :style="toneStyle(card.tone)">
+              <component :is="card.icon" class="h-3.5 w-3.5" :stroke-width="1.8" />
+            </span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-1.5">
+            <span class="stat-value text-[24px] font-semibold leading-none text-text">{{ card.value }}</span>
+            <span v-if="card.unit" class="text-[10px] text-muted">{{ card.unit }}</span>
+          </div>
+          <p class="mt-1.5 truncate text-[10px] text-muted">{{ card.detail }}</p>
+          <div class="mt-3 flex items-center justify-between gap-2 text-[10px]">
+            <span class="pill bg-surface-2 text-muted">
+              {{ t('retention.stats.keepDays', { days: card.days }) }}
+            </span>
+            <span :class="card.expired > 0 ? 'font-medium text-warning' : 'text-muted'">
+              {{
+                card.expired > 0
+                  ? t('retention.stats.pending', { count: formatNumber(card.expired) })
+                  : t('retention.stats.clean')
+              }}
+            </span>
+          </div>
+        </article>
+      </div>
+      <p v-else-if="!loading" class="text-[11px] text-muted">{{ t('retention.stats.unavailable') }}</p>
     </section>
 
     <section class="card p-5">

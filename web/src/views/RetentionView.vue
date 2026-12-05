@@ -9,23 +9,20 @@ import { toast } from '../lib/toast'
 
 interface RetentionStats {
   database_bytes: number
+  approximate: boolean
   metadata: {
     transactions: number
     connections: number
     details: number
-    expired_transactions: number
-    expired_connections: number
-    expired_details: number
+    bytes: number
   }
   body: {
     rows: number
     bytes: number
-    expired_rows: number
     streams: number
-    expired_streams: number
   }
-  dns: { rows: number; expired_rows: number }
-  audit: { rows: number; expired_rows: number }
+  dns: { rows: number; bytes: number }
+  audit: { rows: number; bytes: number }
 }
 
 const { t } = useI18n()
@@ -108,9 +105,6 @@ const statCards = computed(() => {
   const s = stats.value
   if (!s) return []
   const metadataRows = s.metadata.transactions + s.metadata.connections + s.metadata.details
-  const metadataExpired =
-    s.metadata.expired_transactions + s.metadata.expired_connections + s.metadata.expired_details
-  const bodyExpired = s.body.expired_rows + s.body.expired_streams
   return [
     {
       key: 'metadata',
@@ -124,21 +118,18 @@ const statCards = computed(() => {
         connections: formatNumber(s.metadata.connections),
       }),
       days: form.value.metadata_days,
-      expired: metadataExpired,
+      extra: formatBytes(s.metadata.bytes),
     },
     {
       key: 'body',
       title: t('retention.stats.body'),
       icon: Archive,
       tone: 'teal',
-      value: formatBytes(s.body.bytes),
-      unit: '',
-      detail: t('retention.stats.bodyDetail', {
-        rows: formatNumber(s.body.rows),
-        streams: formatNumber(s.body.streams),
-      }),
+      value: formatNumber(s.body.rows),
+      unit: t('retention.stats.rows'),
+      detail: `${formatNumber(s.body.streams)} ${t('retention.stats.streams')}`,
       days: form.value.body_days,
-      expired: bodyExpired,
+      extra: formatBytes(s.body.bytes),
     },
     {
       key: 'dns',
@@ -149,7 +140,7 @@ const statCards = computed(() => {
       unit: t('retention.stats.rows'),
       detail: t('retention.stats.dnsDetail'),
       days: form.value.dns_days,
-      expired: s.dns.expired_rows,
+      extra: formatBytes(s.dns.bytes),
     },
     {
       key: 'audit',
@@ -160,7 +151,7 @@ const statCards = computed(() => {
       unit: t('retention.stats.rows'),
       detail: t('retention.stats.auditDetail'),
       days: form.value.audit_days,
-      expired: s.audit.expired_rows,
+      extra: formatBytes(s.audit.bytes),
     },
   ]
 })
@@ -173,10 +164,10 @@ onMounted(load)
     <p v-if="error" class="error-banner mb-3">{{ error }}</p>
 
     <section class="mb-4">
-      <div v-if="stats" class="mb-2 flex justify-end">
-        <span class="text-[10px] text-muted">
-          {{ t('retention.stats.database', { size: formatBytes(stats.database_bytes) }) }}
-        </span>
+      <div v-if="stats" class="mb-2 flex justify-end gap-1.5 text-[10px] text-muted">
+        <span v-if="stats.approximate">{{ t('retention.stats.approximate') }}</span>
+        <span v-if="stats.approximate">·</span>
+        <span>{{ t('retention.stats.database', { size: formatBytes(stats.database_bytes) }) }}</span>
       </div>
       <div v-if="statCards.length" class="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
         <article v-for="card in statCards" :key="card.key" class="card p-4">
@@ -195,13 +186,7 @@ onMounted(load)
             <span class="pill bg-surface-2 text-muted">
               {{ t('retention.stats.keepDays', { days: card.days }) }}
             </span>
-            <span :class="card.expired > 0 ? 'font-medium text-warning' : 'text-muted'">
-              {{
-                card.expired > 0
-                  ? t('retention.stats.pending', { count: formatNumber(card.expired) })
-                  : t('retention.stats.clean')
-              }}
-            </span>
+            <span class="text-muted">{{ card.extra }}</span>
           </div>
         </article>
       </div>

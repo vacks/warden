@@ -151,10 +151,12 @@ UI → 证书 → 域名证书，上传指定域名的证书与私钥：
 
 - 版本以仓库根目录的 `VERSION` 为唯一来源，`Cargo.toml`、`Cargo.lock`、`web/package.json` 和 `web/package-lock.json` 必须同步。
 - 本地修改版本：`python3 scripts/version.py bump patch`（也支持 `minor` / `major` / `set X.Y.Z`）。
-- 每次 push 到 `main`，CI 在测试通过后自动：
-  - 若当前 `vVERSION` tag 已存在，则自动递增 patch；
-  - 构建并推送 amd64 + arm64 的 `warden` 与 `warden-web` 镜像到 GHCR；
-  - 提交更新后的版本文件、创建 `vVERSION` tag 与 GitHub Release。
+- push 到 `main` 只运行 CI（fmt、clippy、audit、test、build），**不会自动发版或构建镜像**。
+- 正式发版在 GitHub Actions 手动触发 `release` workflow：
+  - 输入可选版本号 `X.Y.Z`，留空则自动递增 patch；
+  - 工作流更新版本文件、构建并推送 amd64 + arm64 的 `warden` 与 `warden-web` 镜像到 GHCR；
+  - 构建成功后创建 `vVERSION` tag 与 GitHub Release，并更新 `latest`。
+- 建议先确认 `main` 的 CI 通过，再手动触发 release。
 
 ## 开发
 
@@ -172,7 +174,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up 
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
-CI：`.github/workflows/ci.yml` 执行 fmt、clippy、test、release build、Web build；PR 构建多架构 OCI 镜像，`main` 自动版本化并推送多架构镜像到 GHCR。
+CI：`.github/workflows/ci.yml` 执行 fmt、clippy、test、release build、Web build；PR 构建多架构 OCI 镜像。版本发布由手动触发的 `.github/workflows/release.yml` 完成。
 
 UI 手工测试数据（流量、Body、会话、DNS、审计、规则/组/策略/证书，含分页、搜索、时间范围）：
 

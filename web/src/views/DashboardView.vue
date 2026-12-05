@@ -34,9 +34,11 @@ const rangeOptions = computed(() => [
   { value: 168 as const, label: t('dashboard.range7d') },
 ])
 
-const heroMode = computed(() =>
-  data.value?.mode === 'unified_egress' ? t('topbar.mode.unified') : t('topbar.mode.onDemand'),
-)
+const heroMode = computed(() => {
+  if (data.value?.mode === 'unified_egress') return t('topbar.mode.unified')
+  if (data.value?.mode === 'on_demand_proxy') return t('topbar.mode.onDemand')
+  return '—'
+})
 const escapeMode = computed(() => data.value?.escape ?? 'normal')
 function escapeLabel(mode: string) {
   return t(`settings.escapeMode.${mode}`)

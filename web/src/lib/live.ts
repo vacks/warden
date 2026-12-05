@@ -25,6 +25,7 @@ let backgroundTimer: number | undefined
 let manualClose = false
 let attempt = 0
 let clearedThrough = 0
+let initialPromise: Promise<void> | null = null
 
 const stateRank: Record<LiveState, number> = {
   received: 0,
@@ -103,9 +104,15 @@ async function syncRecent(limit = INITIAL_ROWS, replace = false) {
 
 async function initialLoad() {
   if (loaded.value) return
-  await syncRecent(INITIAL_ROWS, true)
-  window.clearTimeout(backgroundTimer)
-  backgroundTimer = window.setTimeout(() => void syncRecent(MAX_ROWS, false), 900)
+  if (initialPromise) return initialPromise
+  initialPromise = (async () => {
+    await syncRecent(INITIAL_ROWS, true)
+    window.clearTimeout(backgroundTimer)
+    backgroundTimer = window.setTimeout(() => void syncRecent(MAX_ROWS, false), 900)
+  })().finally(() => {
+    initialPromise = null
+  })
+  return initialPromise
 }
 
 function handleMessage(raw: MessageEvent) {

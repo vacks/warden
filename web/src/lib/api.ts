@@ -325,7 +325,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'same-origin',
   })
-  if (response.status === 401 && !path.startsWith('/api/v1/auth/')) {
+  const publicAuthPath =
+    path === '/api/v1/auth/login' ||
+    path === '/api/v1/auth/logout' ||
+    path === '/api/v1/auth/me'
+  if (response.status === 401 && !publicAuthPath) {
     user.value = null
     authChecked.value = true
     unauthorizedHandler?.()
@@ -379,6 +383,8 @@ export const auth = {
   async logout() {
     try {
       await api('/api/v1/auth/logout', { method: 'POST' })
+    } catch {
+      // Clear the local session even if the API is unreachable.
     } finally {
       user.value = null
     }

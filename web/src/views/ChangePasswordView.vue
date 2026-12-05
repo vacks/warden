@@ -39,9 +39,12 @@ async function submit() {
         new_password: form.value.new_password,
       }),
     })
-    await auth.logout()
     toast.success(t('settings.passwordChanged'))
-    await router.replace({ name: 'login' })
+    try {
+      await auth.logout()
+    } finally {
+      await router.replace({ name: 'login' })
+    }
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : t('common.error')
   } finally {

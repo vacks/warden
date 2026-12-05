@@ -1363,6 +1363,7 @@ async fn system_info(State(state): State<AppState>) -> Json<Value> {
 #[derive(Debug, Deserialize, Default)]
 struct EgressCheckParams {
     target: Option<String>,
+    egress_ip: Option<std::net::IpAddr>,
 }
 
 async fn egress_check(
@@ -1373,7 +1374,7 @@ async fn egress_check(
     let target: std::net::SocketAddr = target
         .parse()
         .map_err(|_| ApiError::bad_request("target must be an IP:port socket address"))?;
-    let egress = state.config.deployment.egress_ip;
+    let egress = params.egress_ip.or(state.config.deployment.egress_ip);
     let result = if let Some(source) = egress {
         if source.is_ipv4() != target.is_ipv4() {
             Err("egress IP and target address families differ".to_string())
@@ -1429,6 +1430,9 @@ async fn set_escape(
         .escape
         .set(mode)
         .map_err(|error| ApiError::internal(error.to_string()))?;
+    if let Ok(mut cache) = state.dashboard_cache.lock() {
+        *cache = None;
+    }
     auth::audit(
         &state,
         &user,
@@ -1533,8 +1537,10 @@ async fn get_settings(State(state): State<AppState>) -> Result<Json<Value>, ApiE
     let mut restart_required = false;
     if let Some(value) = stored {
         restart_required = !system_settings_equal(&state.config, &value);
-        if let Err(error) = apply_system_settings(&mut effective, &value) {
-            tracing::warn!(%error, "invalid persisted system settings");
+        let mut candidate = effective.clone();
+        match apply_system_settings(&mut candidate, &value) {
+            Ok(()) => effective = candidate,
+            Err(error) => tracing::warn!(%error, "invalid persisted system settings"),
         }
     }
     Ok(Json(json!({

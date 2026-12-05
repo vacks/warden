@@ -196,12 +196,14 @@ async function checkEgress() {
   egressChecking.value = true
   egressResult.value = ''
   try {
+    const egressIp = systemForm.value.egress_ip.trim()
+    const query = egressIp ? `?egress_ip=${encodeURIComponent(egressIp)}` : ''
     const result = await api<{
       configured_egress_ip?: string | null
       ok: boolean
       local_addr?: string | null
       error?: string | null
-    }>('/api/v1/system/egress-check')
+    }>(`/api/v1/system/egress-check${query}`)
     egressResult.value = result.ok
       ? `OK · ${result.local_addr}`
       : egressErrorText(result.error)

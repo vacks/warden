@@ -31,7 +31,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    form.value = { ...(await api<RetentionSettings>('/api/v1/settings/retention')), enabled: true }
+    form.value = await api<RetentionSettings>('/api/v1/settings/retention')
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : t('common.error')
   } finally {

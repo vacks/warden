@@ -4,6 +4,7 @@ import { RouterView, useRoute } from 'vue-router'
 
 import AppShell from './components/AppShell.vue'
 import ToastHost from './components/ToastHost.vue'
+import { auth } from './lib/api'
 
 const route = useRoute()
 const isPublic = computed(() => Boolean(route.meta.public))
@@ -11,6 +12,6 @@ const isPublic = computed(() => Boolean(route.meta.public))
 
 <template>
   <RouterView v-if="isPublic" />
-  <AppShell v-else />
+  <AppShell v-else-if="auth.checked.value && auth.authenticated.value" />
   <ToastHost />
 </template>

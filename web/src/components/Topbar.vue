@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, Languages, LockKeyhole, LogOut, Menu, Moon, Search, Settings, Sun } from '@lucide/vue'
 
 import BrandMark from './BrandMark.vue'
-import { auth } from '../lib/api'
+import { api, auth } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
 
@@ -16,8 +16,8 @@ const { t, locale, toggle: toggleLocale } = useI18n()
 const { theme, toggle: toggleTheme } = useTheme()
 
 const title = computed(() => t(String(route.meta.title ?? 'nav.dashboard')))
-const mode = ref<'onDemand' | 'unified'>('onDemand')
-const modeLabel = computed(() => t(`topbar.mode.${mode.value}`))
+const mode = ref<'onDemand' | 'unified' | null>(null)
+const modeLabel = computed(() => (mode.value ? t(`topbar.mode.${mode.value}`) : '—'))
 const menuOpen = ref(false)
 const search = ref('')
 const user = auth.user
@@ -26,12 +26,12 @@ const initial = computed(() => (user.value?.username?.[0] ?? 'A').toUpperCase())
 async function loadMode() {
   if (!user.value) return
   try {
-    const response = await fetch('/api/v1/system/info', { credentials: 'same-origin' })
-    if (!response.ok) return
-    const data = (await response.json()) as { mode?: string }
-    mode.value = data.mode === 'unified_egress' ? 'unified' : 'onDemand'
+    const data = await api<{ mode?: string }>('/api/v1/system/info')
+    if (data.mode === 'unified_egress') mode.value = 'unified'
+    else if (data.mode === 'on_demand_proxy') mode.value = 'onDemand'
+    else mode.value = null
   } catch {
-    // The shell stays usable while the API is starting.
+    // Keep the last known value while the API is starting. api() handles 401s.
   }
 }
 
@@ -40,7 +40,7 @@ let modeTimer: number | undefined
 onMounted(() => {
   void loadMode()
   // Keep the badge in sync after a Warden restart or mode switch.
-  modeTimer = window.setInterval(() => void loadMode(), 60_000)
+  modeTimer = window.setInterval(() => void loadMode(), 30_000)
 })
 
 onBeforeUnmount(() => {
@@ -60,9 +60,12 @@ function submitSearch() {
 }
 
 async function logout() {
-  await auth.logout()
   menuOpen.value = false
-  await router.replace({ name: 'login' })
+  try {
+    await auth.logout()
+  } finally {
+    await router.replace({ name: 'login' })
+  }
 }
 
 function openSettings() {

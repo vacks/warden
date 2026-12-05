@@ -92,11 +92,17 @@ const qtypeNames: Record<number, string> = {
   255: 'ANY',
 }
 
+let policiesSeq = 0
+
 async function loadPolicies() {
+  const seq = ++policiesSeq
   try {
-    policies.value = await api<DnsPolicy[]>('/api/v1/dns/policies')
+    const rows = await api<DnsPolicy[]>('/api/v1/dns/policies')
+    if (seq === policiesSeq) policies.value = rows
   } catch (cause) {
-    toast.error(cause instanceof ApiError ? cause.message : t('common.error'))
+    if (seq === policiesSeq) {
+      toast.error(cause instanceof ApiError ? cause.message : t('common.error'))
+    }
   }
 }
 
@@ -399,8 +405,8 @@ watch(
   },
 )
 
-watch(policyPage, () => {
-  if (policyPage.value > policyPageCount.value) policyPage.value = policyPageCount.value
+watch(policyPageCount, (count) => {
+  if (policyPage.value > count) policyPage.value = count
 })
 
 function clearPolicyFilters() {

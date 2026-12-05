@@ -101,7 +101,10 @@ const usages = [
   { value: 'upstream_client', labelKey: 'certs.upstreamClient' },
 ]
 
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
@@ -109,12 +112,15 @@ async function load() {
       api<CaSummary[]>('/api/v1/ca'),
       api<HostCertSummary[]>('/api/v1/host-certs'),
     ])
+    if (seq !== loadSeq) return
     cas.value = caRows
     hostCerts.value = hostRows
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : t('common.error')
+    if (seq === loadSeq) {
+      error.value = cause instanceof ApiError ? cause.message : t('common.error')
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

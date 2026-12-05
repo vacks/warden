@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, Languages, LockKeyhole, LogOut, Menu, Moon, Search, Settings, Sun } from '@lucide/vue'
 
@@ -23,16 +23,33 @@ const search = ref('')
 const user = auth.user
 const initial = computed(() => (user.value?.username?.[0] ?? 'A').toUpperCase())
 
-onMounted(async () => {
+async function loadMode() {
   if (!user.value) return
   try {
-    const response = await fetch('/api/v1/system/info')
+    const response = await fetch('/api/v1/system/info', { credentials: 'same-origin' })
     if (!response.ok) return
     const data = (await response.json()) as { mode?: string }
     mode.value = data.mode === 'unified_egress' ? 'unified' : 'onDemand'
   } catch {
     // The shell stays usable while the API is starting.
   }
+}
+
+let modeTimer: number | undefined
+
+onMounted(() => {
+  void loadMode()
+  // Keep the badge in sync after a Warden restart or mode switch.
+  modeTimer = window.setInterval(() => void loadMode(), 60_000)
+})
+
+onBeforeUnmount(() => {
+  if (modeTimer !== undefined) window.clearInterval(modeTimer)
+})
+
+// On a hard refresh the shell mounts before the session check completes.
+watch(user, (value) => {
+  if (value) void loadMode()
 })
 
 function submitSearch() {

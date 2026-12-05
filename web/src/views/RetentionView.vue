@@ -184,25 +184,9 @@ onMounted(load)
 
     <p v-if="error" class="error-banner mb-3">{{ error }}</p>
 
-    <section class="mb-4 grid grid-cols-1 gap-3 min-[320px]:grid-cols-2 lg:grid-cols-4">
-      <article v-for="field in fields" :key="field.key" class="card p-4">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[10px] font-medium text-muted">{{ t(field.labelKey) }}</span>
-          <span class="flex h-7 w-7 items-center justify-center rounded-xl" :style="toneStyle(field.tone)">
-            <component :is="field.icon" class="h-3.5 w-3.5" :stroke-width="1.8" />
-          </span>
-        </div>
-        <div class="mt-3 flex items-baseline gap-1.5">
-          <span class="stat-value text-[28px] font-semibold leading-none text-text">{{ form[field.key] }}</span>
-          <span class="text-[10px] text-muted">{{ t('dashboard.ca.days') }}</span>
-        </div>
-      </article>
-    </section>
-
     <section class="mb-4">
-      <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
-        <h2 class="text-[13px] font-semibold text-text">{{ t('retention.stats.title') }}</h2>
-        <span v-if="stats" class="text-[10px] text-muted">
+      <div v-if="stats" class="mb-2 flex justify-end">
+        <span class="text-[10px] text-muted">
           {{ t('retention.stats.database', { size: formatBytes(stats.database_bytes) }) }}
         </span>
       </div>

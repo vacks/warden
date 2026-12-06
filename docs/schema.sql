@@ -85,6 +85,7 @@ CREATE TABLE rules (
     match           jsonb NOT NULL,             -- compiled by app into RuleSet
     actions         jsonb NOT NULL,
     stop            boolean NOT NULL DEFAULT true,
+    audit           boolean NOT NULL DEFAULT true,
     version         integer NOT NULL DEFAULT 1,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
@@ -111,6 +112,7 @@ CREATE TABLE dns_policies (
     action          text NOT NULL
                     CHECK (action IN ('proxy', 'direct', 'block', 'redirect', 'forward')),
     params          jsonb NOT NULL DEFAULT '{}'::jsonb,
+    audit           boolean NOT NULL DEFAULT true,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
 );

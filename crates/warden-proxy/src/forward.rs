@@ -4,7 +4,7 @@ use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -199,6 +199,46 @@ impl Counters {
     }
 }
 
+/// Tracks whether a connection produced any audited transaction. A connection
+/// is persisted only when it is not force-disabled by a connect rule and at
+/// least one transaction was audited (or it had no transactions at all).
+#[derive(Default)]
+pub struct ConnectionAudit {
+    force_off: AtomicBool,
+    recorded: AtomicUsize,
+    suppressed: AtomicUsize,
+}
+
+impl ConnectionAudit {
+    pub fn new(enabled: bool) -> Arc<Self> {
+        let audit = Self::default();
+        audit.force_off.store(!enabled, Ordering::Relaxed);
+        Arc::new(audit)
+    }
+
+    pub fn enabled(&self) -> bool {
+        !self.force_off.load(Ordering::Relaxed)
+    }
+
+    pub fn force_off(&self) {
+        self.force_off.store(true, Ordering::Relaxed);
+    }
+
+    pub fn record_audited(&self) {
+        self.recorded.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn record_suppressed(&self) {
+        self.suppressed.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn should_record(&self) -> bool {
+        self.enabled()
+            && (self.recorded.load(Ordering::Relaxed) > 0
+                || self.suppressed.load(Ordering::Relaxed) == 0)
+    }
+}
+
 #[derive(Clone)]
 pub struct RequestContext {
     pub client_ip: IpAddr,
@@ -212,6 +252,8 @@ pub struct RequestContext {
     pub body: BodyStorage,
     pub upgrade: Arc<UpgradeTracker>,
     pub live: LiveHub,
+    /// Shared connection-level audit state.
+    pub connection_audit: Arc<ConnectionAudit>,
 }
 
 pub struct Forwarder {
@@ -467,6 +509,8 @@ impl Forwarder {
             action: "allow".to_string(),
             rule_ids: Vec::new(),
             live: ctx.live.clone(),
+            audit: Arc::new(AtomicBool::new(ctx.connection_audit.enabled())),
+            connection_audit: ctx.connection_audit.clone(),
             rules_done_us: None,
             upstream_start_us: None,
             request_body_done_us: Arc::new(AtomicU64::new(0)),
@@ -480,6 +524,10 @@ impl Forwarder {
         // allowed SNI to reach a blocked Host or port.
         if ctx.scheme == "https" && host_mismatch {
             let decision = self.rules.connect(&meta.host, ctx.client_ip, port);
+            if !decision.audit() {
+                meta.audit.store(false, Ordering::Relaxed);
+                meta.connection_audit.force_off();
+            }
             if matches!(decision.action(), RuleAction::Block | RuleAction::Reset) {
                 meta.action = decision.action_label().to_string();
                 meta.rule_ids.extend(decision.matched.iter().copied());
@@ -495,6 +543,10 @@ impl Forwarder {
 
         if ctx.scheme == "http" {
             let connect_decision = self.rules.connect(&meta.host, ctx.client_ip, port);
+            if !connect_decision.audit() {
+                meta.audit.store(false, Ordering::Relaxed);
+                meta.connection_audit.force_off();
+            }
             if matches!(
                 connect_decision.action(),
                 RuleAction::Block | RuleAction::Reset
@@ -531,6 +583,9 @@ impl Forwarder {
             http_version: &meta.http_version,
             full_url: &full_url,
         });
+        if !request_decision.audit() {
+            meta.audit.store(false, Ordering::Relaxed);
+        }
         meta.action = request_decision.action_label().to_string();
         meta.rule_ids
             .extend(request_decision.matched.iter().copied());
@@ -778,6 +833,8 @@ impl Forwarder {
         let request_retention_days = self.body_retention_days;
         let request_body_done = meta.request_body_done_us.clone();
         let request_body_flags = meta.body_flags.clone();
+        let request_audit = meta.audit.clone();
+        let request_capture_needed = request_rewrite || meta.audit.load(Ordering::Relaxed);
         let request_started = meta.started;
         let request_complete = Box::new(move |body_error: Option<String>| {
             if let (Some(target), Some(error)) = (&request_error_for_body, body_error) {
@@ -799,39 +856,43 @@ impl Forwarder {
                 if body.total > 0 {
                     request_body_flags.fetch_or(TRANSACTION_FLAG_REQUEST_BODY, Ordering::Relaxed);
                 }
-                if request_is_grpc {
-                    let count = count_grpc_messages(&body.data).min(u64::MAX as usize) as u64;
-                    grpc_requests_for_body.store(count, Ordering::Relaxed);
-                    request_capture_handle.try_send(crate::capture::CaptureEvent::StreamCounts {
+                if request_audit.load(Ordering::Relaxed) {
+                    if request_is_grpc {
+                        let count = count_grpc_messages(&body.data).min(u64::MAX as usize) as u64;
+                        grpc_requests_for_body.store(count, Ordering::Relaxed);
+                        request_capture_handle.try_send(
+                            crate::capture::CaptureEvent::StreamCounts {
+                                transaction_id: request_transaction_id,
+                                messages_up: count.min(i64::MAX as u64) as i64,
+                            },
+                        );
+                    }
+                    let (body, skip_reason) =
+                        finalize_binary_capture(body, request_binary_policy, request_binary_prefix);
+                    let event = BodyEvent {
+                        ts: request_body_ts,
                         transaction_id: request_transaction_id,
-                        messages_up: count.min(i64::MAX as u64) as i64,
-                    });
-                }
-                let (body, skip_reason) =
-                    finalize_binary_capture(body, request_binary_policy, request_binary_prefix);
-                let event = BodyEvent {
-                    ts: request_body_ts,
-                    transaction_id: request_transaction_id,
-                    direction: DIRECTION_REQUEST,
-                    content_type: request_content_type,
-                    content_encoding: request_content_encoding,
-                    body,
-                    skip_reason,
-                    preview_limit: request_preview_limit,
-                    max_decoded_bytes: request_max_decoded,
-                    max_compression_ratio: request_max_ratio,
-                    retention_days: request_retention_days,
-                };
-                if let Some(inline) = crate::body_store::inline_preview(&event) {
-                    if request_body_store.allow_inline(event.body.total) {
-                        if let Ok(mut values) = request_inline_for_body.lock() {
-                            values.push(inline);
+                        direction: DIRECTION_REQUEST,
+                        content_type: request_content_type,
+                        content_encoding: request_content_encoding,
+                        body,
+                        skip_reason,
+                        preview_limit: request_preview_limit,
+                        max_decoded_bytes: request_max_decoded,
+                        max_compression_ratio: request_max_ratio,
+                        retention_days: request_retention_days,
+                    };
+                    if let Some(inline) = crate::body_store::inline_preview(&event) {
+                        if request_body_store.allow_inline(event.body.total) {
+                            if let Ok(mut values) = request_inline_for_body.lock() {
+                                values.push(inline);
+                            }
+                        } else {
+                            request_body_store.try_send(event);
                         }
                     } else {
                         request_body_store.try_send(event);
                     }
-                } else {
-                    request_body_store.try_send(event);
                 }
             }
             if let Some(done) = &request_done_for_body {
@@ -841,15 +902,16 @@ impl Forwarder {
                 notify.notify_waiters();
             }
         });
-        let body = CountingBody::new(
+        let mut body = CountingBody::new(
             body,
             tx_req.clone(),
             ctx.counters.up.clone(),
             Some(request_complete),
-        )
-        .with_capture(request_capture)
-        .with_trailers(request_trailers_for_body)
-        .boxed();
+        );
+        if request_capture_needed {
+            body = body.with_capture(request_capture);
+        }
+        let body = body.with_trailers(request_trailers_for_body).boxed();
 
         let upstream_request = match builder.body(body) {
             Ok(request) => request,
@@ -955,6 +1017,9 @@ impl Forwarder {
             http_version: &meta.http_version,
             full_url: &full_url,
         });
+        if !response_decision.audit() {
+            meta.audit.store(false, Ordering::Relaxed);
+        }
         meta.rule_ids
             .extend(response_decision.matched.iter().copied());
         match response_decision.action() {
@@ -1116,6 +1181,9 @@ impl Forwarder {
                 http_version: &meta.http_version,
                 full_url: &full_url,
             });
+            if !stream_decision.audit() {
+                meta.audit.store(false, Ordering::Relaxed);
+            }
             meta.rule_ids
                 .extend(stream_decision.matched.iter().copied());
             match stream_decision.action() {
@@ -1209,6 +1277,8 @@ impl Forwarder {
         let grpc_requests_for_response = grpc_requests.clone();
         let response_body_store = ctx.body.clone();
         let response_body_flags = meta.body_flags.clone();
+        let response_audit = meta.audit.clone();
+        let response_capture_needed = response_rewrite || meta.audit.load(Ordering::Relaxed);
         let response_body_ts = meta.started_at;
         let response_transaction_id = meta.transaction_id;
         let response_content_encoding =
@@ -1238,31 +1308,36 @@ impl Forwarder {
                 if body.total > 0 {
                     response_body_flags.fetch_or(TRANSACTION_FLAG_RESPONSE_BODY, Ordering::Relaxed);
                 }
-                let (body, skip_reason) =
-                    finalize_binary_capture(body, response_binary_policy, response_binary_prefix);
-                let event = BodyEvent {
-                    ts: response_body_ts,
-                    transaction_id: response_transaction_id,
-                    direction: DIRECTION_RESPONSE,
-                    content_type: response_content_type,
-                    content_encoding: response_content_encoding,
-                    body,
-                    skip_reason,
-                    preview_limit: response_preview_limit,
-                    max_decoded_bytes: response_max_decoded,
-                    max_compression_ratio: response_max_ratio,
-                    retention_days: response_retention_days,
-                };
-                if let Some(inline) = crate::body_store::inline_preview(&event) {
-                    if response_body_store.allow_inline(event.body.total) {
-                        if let Ok(mut values) = response_inline_for_body.lock() {
-                            values.push(inline);
+                if response_audit.load(Ordering::Relaxed) {
+                    let (body, skip_reason) = finalize_binary_capture(
+                        body,
+                        response_binary_policy,
+                        response_binary_prefix,
+                    );
+                    let event = BodyEvent {
+                        ts: response_body_ts,
+                        transaction_id: response_transaction_id,
+                        direction: DIRECTION_RESPONSE,
+                        content_type: response_content_type,
+                        content_encoding: response_content_encoding,
+                        body,
+                        skip_reason,
+                        preview_limit: response_preview_limit,
+                        max_decoded_bytes: response_max_decoded,
+                        max_compression_ratio: response_max_ratio,
+                        retention_days: response_retention_days,
+                    };
+                    if let Some(inline) = crate::body_store::inline_preview(&event) {
+                        if response_body_store.allow_inline(event.body.total) {
+                            if let Ok(mut values) = response_inline_for_body.lock() {
+                                values.push(inline);
+                            }
+                        } else {
+                            response_body_store.try_send(event);
                         }
                     } else {
                         response_body_store.try_send(event);
                     }
-                } else {
-                    response_body_store.try_send(event);
                 }
             }
             let duration = callback_meta.started.elapsed();
@@ -1343,47 +1418,51 @@ impl Forwarder {
                 }
                 _ => emit_now(),
             }
-            if let Some(protocol) = &stream_protocol {
-                stream_capture.try_send(CaptureEvent::Stream(Box::new(NewStream {
-                    ts: stream_meta.started_at,
-                    id: Uuid::now_v7(),
-                    connection_id: Some(stream_meta.connection_id),
-                    transaction_id: Some(stream_meta.transaction_id),
-                    protocol: protocol.clone(),
-                    host: Some(stream_meta.host.clone()),
-                    path: Some(stream_meta.path.clone()),
-                    mode: "metadata".to_string(),
-                    status: Some(stream_status.clone()),
-                    error: None,
-                    grpc_status: grpc_status.clone(),
-                    trailers: trailers.clone(),
-                    rule_ids: if stream_meta.rule_ids.is_empty() {
-                        None
-                    } else {
-                        Some(stream_meta.rule_ids.clone())
-                    },
-                    started_at: stream_meta.started_at,
-                    ended_at: Some(Utc::now()),
-                    messages_up: grpc_requests_for_response
-                        .load(Ordering::Relaxed)
-                        .min(i64::MAX as u64) as i64,
-                    messages_down: response_messages.min(i64::MAX as u64) as i64,
-                    bytes_up: req_bytes.min(i64::MAX as u64) as i64,
-                    bytes_down: resp_bytes.min(i64::MAX as u64) as i64,
-                    close_code: None,
-                    truncated: false,
-                })));
+            if response_audit.load(Ordering::Relaxed) {
+                if let Some(protocol) = &stream_protocol {
+                    stream_capture.try_send(CaptureEvent::Stream(Box::new(NewStream {
+                        ts: stream_meta.started_at,
+                        id: Uuid::now_v7(),
+                        connection_id: Some(stream_meta.connection_id),
+                        transaction_id: Some(stream_meta.transaction_id),
+                        protocol: protocol.clone(),
+                        host: Some(stream_meta.host.clone()),
+                        path: Some(stream_meta.path.clone()),
+                        mode: "metadata".to_string(),
+                        status: Some(stream_status.clone()),
+                        error: None,
+                        grpc_status: grpc_status.clone(),
+                        trailers: trailers.clone(),
+                        rule_ids: if stream_meta.rule_ids.is_empty() {
+                            None
+                        } else {
+                            Some(stream_meta.rule_ids.clone())
+                        },
+                        started_at: stream_meta.started_at,
+                        ended_at: Some(Utc::now()),
+                        messages_up: grpc_requests_for_response
+                            .load(Ordering::Relaxed)
+                            .min(i64::MAX as u64) as i64,
+                        messages_down: response_messages.min(i64::MAX as u64) as i64,
+                        bytes_up: req_bytes.min(i64::MAX as u64) as i64,
+                        bytes_down: resp_bytes.min(i64::MAX as u64) as i64,
+                        close_code: None,
+                        truncated: false,
+                    })));
+                }
             }
         });
 
-        let body = CountingBody::new(
+        let mut body = CountingBody::new(
             response_body,
             tx_resp.clone(),
             ctx.counters.down.clone(),
             Some(on_complete),
-        )
-        .with_capture(response_capture)
-        .with_trailers(response_trailers);
+        );
+        if response_capture_needed {
+            body = body.with_capture(response_capture);
+        }
+        let body = body.with_trailers(response_trailers);
         let body = if stream_like {
             body
         } else {
@@ -1428,33 +1507,36 @@ impl Forwarder {
                 counters.add_up(up);
                 counters.add_down(down);
                 let ended_at = Utc::now();
-                capture.try_send(CaptureEvent::Stream(Box::new(warden_store::NewStream {
-                    ts: stream_meta.started_at,
-                    id: Uuid::now_v7(),
-                    connection_id: Some(stream_meta.connection_id),
-                    transaction_id: Some(transaction_id),
-                    protocol: "websocket".to_string(),
-                    host: Some(stream_meta.host.clone()),
-                    path: Some(stream_meta.path.clone()),
-                    mode: "metadata".to_string(),
-                    status: Some("101".to_string()),
-                    error: failed.then(|| "upgrade tunnel closed with an I/O error".to_string()),
-                    grpc_status: None,
-                    trailers: None,
-                    rule_ids: if stream_meta.rule_ids.is_empty() {
-                        None
-                    } else {
-                        Some(stream_meta.rule_ids.clone())
-                    },
-                    started_at: stream_meta.started_at,
-                    ended_at: Some(ended_at),
-                    messages_up: 0,
-                    messages_down: 0,
-                    bytes_up: up.min(i64::MAX as u64) as i64,
-                    bytes_down: down.min(i64::MAX as u64) as i64,
-                    close_code: None,
-                    truncated: false,
-                })));
+                if stream_meta.audit.load(Ordering::Relaxed) {
+                    capture.try_send(CaptureEvent::Stream(Box::new(warden_store::NewStream {
+                        ts: stream_meta.started_at,
+                        id: Uuid::now_v7(),
+                        connection_id: Some(stream_meta.connection_id),
+                        transaction_id: Some(transaction_id),
+                        protocol: "websocket".to_string(),
+                        host: Some(stream_meta.host.clone()),
+                        path: Some(stream_meta.path.clone()),
+                        mode: "metadata".to_string(),
+                        status: Some("101".to_string()),
+                        error: failed
+                            .then(|| "upgrade tunnel closed with an I/O error".to_string()),
+                        grpc_status: None,
+                        trailers: None,
+                        rule_ids: if stream_meta.rule_ids.is_empty() {
+                            None
+                        } else {
+                            Some(stream_meta.rule_ids.clone())
+                        },
+                        started_at: stream_meta.started_at,
+                        ended_at: Some(ended_at),
+                        messages_up: 0,
+                        messages_down: 0,
+                        bytes_up: up.min(i64::MAX as u64) as i64,
+                        bytes_down: down.min(i64::MAX as u64) as i64,
+                        close_code: None,
+                        truncated: false,
+                    })));
+                }
                 upgrade.finish();
             });
         }
@@ -1486,6 +1568,8 @@ struct TxMeta {
     action: String,
     rule_ids: Vec<Uuid>,
     live: LiveHub,
+    audit: Arc<AtomicBool>,
+    connection_audit: Arc<ConnectionAudit>,
     rules_done_us: Option<u64>,
     upstream_start_us: Option<u64>,
     request_body_done_us: Arc<AtomicU64>,
@@ -2064,10 +2148,15 @@ fn emit_transaction(
         })),
         inline_bodies,
     };
-    capture.try_send(CaptureEvent::Transaction {
-        transaction: Box::new(transaction),
-        details: Box::new(details),
-    });
+    if meta.audit.load(Ordering::Relaxed) {
+        meta.connection_audit.record_audited();
+        capture.try_send(CaptureEvent::Transaction {
+            transaction: Box::new(transaction),
+            details: Box::new(details),
+        });
+    } else {
+        meta.connection_audit.record_suppressed();
+    }
     if meta.live.subscriber_count() > 0 {
         let state = if error.is_some() {
             LiveState::Error

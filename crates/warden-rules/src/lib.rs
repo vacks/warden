@@ -93,6 +93,8 @@ pub struct BodyReplacement {
 pub struct RuleDecision {
     pub matched: Vec<Uuid>,
     pub action: Option<RuleAction>,
+    /// Set when any matching rule disables audit. Defaults to recording.
+    pub suppress_audit: bool,
     pub request_set: Vec<(String, String)>,
     pub request_remove: Vec<String>,
     pub response_set: Vec<(String, String)>,
@@ -117,6 +119,10 @@ impl RuleDecision {
 
     pub fn action_label(&self) -> &'static str {
         self.action().as_str()
+    }
+
+    pub fn audit(&self) -> bool {
+        !self.suppress_audit
     }
 }
 
@@ -244,6 +250,7 @@ impl RuleAction {
 }
 
 fn apply_action(decision: &mut RuleDecision, action: &ActionSpec) {
+    decision.suppress_audit |= !action.audit;
     match action.action {
         RuleAction::Allow => {}
         RuleAction::Rewrite => {
@@ -1563,6 +1570,7 @@ impl IpGroupExclusion {
 
 struct ActionSpec {
     action: RuleAction,
+    audit: bool,
     status: Option<u16>,
     request_set: Vec<(String, String)>,
     request_remove: Vec<String>,
@@ -1603,7 +1611,7 @@ fn build_rule_set(rules: &[RuleRow], groups: &[RuleGroupRow]) -> RuleSet {
 
 fn compile_rule(row: &RuleRow, groups: &[RuleGroupRow]) -> anyhow::Result<CompiledRule> {
     let context = format!("rule {}", row.name);
-    compile_parts(
+    let mut rule = compile_parts(
         &context,
         &row.phase,
         &row.match_json,
@@ -1612,7 +1620,9 @@ fn compile_rule(row: &RuleRow, groups: &[RuleGroupRow]) -> anyhow::Result<Compil
         row.id,
         row.priority,
         groups,
-    )
+    )?;
+    rule.action.audit = row.audit;
+    Ok(rule)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1936,6 +1946,7 @@ fn compile_action(context: &str, value: &Value) -> anyhow::Result<ActionSpec> {
         .map(str::to_owned);
     Ok(ActionSpec {
         action,
+        audit: true,
         status,
         location,
         body,
@@ -2257,6 +2268,7 @@ mod tests {
             match_json,
             actions_json: actions,
             stop: true,
+            audit: true,
             version: 1,
             created_at: Utc::now(),
             updated_at: Utc::now(),
@@ -3104,6 +3116,7 @@ mod perf_tests {
                 match_json: json!({"hosts": [{"op": "equals", "value": format!("host-{index}.example.com")}]}),
                 actions_json: json!({"type": "allow"}),
                 stop: true,
+                audit: true,
                 version: 1,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
@@ -3155,6 +3168,7 @@ mod perf_tests {
                 match_json: json!({ "client_cidrs": nets }),
                 actions_json: json!({"type": "allow"}),
                 stop: false,
+                audit: true,
                 version: 1,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),

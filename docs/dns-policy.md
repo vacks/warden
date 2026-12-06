@@ -48,6 +48,8 @@ regex:^ads\.
 
 动作：`proxy` / `direct` / `block` / `redirect`；`redirect` 需要在 `params.ip` 指定目标 IP。匹配按 exact/wildcard/global 索引并按 priority 合并，不逐条线性扫描。
 
+每条策略都有 `audit` 开关（默认开启）。关闭后，命中该策略的 DNS 查询仍按动作处理，但不写入 `dns_queries` 审计记录。
+
 > 下文第 1 节起的 YAML 结构、`forward` 上游组、block 模式、时间条件等是早期设计草案，尚未全部实现；当前以本节和 UI 为准。
 
 

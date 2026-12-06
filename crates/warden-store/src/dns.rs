@@ -16,6 +16,7 @@ pub struct DnsPolicyRow {
     pub match_json: Value,
     pub action: String,
     pub params: Value,
+    pub audit: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -28,6 +29,7 @@ pub struct NewDnsPolicy {
     pub match_json: Value,
     pub action: String,
     pub params: Value,
+    pub audit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +58,8 @@ impl Store {
 
     pub async fn list_dns_policies(&self) -> anyhow::Result<Vec<DnsPolicyRow>> {
         let rows = sqlx::query(
-            "SELECT id, name, enabled, priority, match, action, params, created_at, updated_at
+            "SELECT id, name, enabled, priority, match, action, params, audit,
+                    created_at, updated_at
              FROM dns_policies
              ORDER BY priority, id",
         )
@@ -75,9 +78,9 @@ impl Store {
                 sqlx::query(
                     "UPDATE dns_policies SET
                         name = $2, enabled = $3, priority = $4, match = $5,
-                        action = $6, params = $7, updated_at = now()
+                        action = $6, params = $7, audit = $8, updated_at = now()
                      WHERE id = $1
-                     RETURNING id, name, enabled, priority, match, action, params,
+                     RETURNING id, name, enabled, priority, match, action, params, audit,
                                created_at, updated_at",
                 )
                 .bind(id)
@@ -87,15 +90,16 @@ impl Store {
                 .bind(&policy.match_json)
                 .bind(&policy.action)
                 .bind(&policy.params)
+                .bind(policy.audit)
                 .fetch_optional(&self.pool)
                 .await?
             }
             None => {
                 sqlx::query(
                     "INSERT INTO dns_policies (
-                        name, enabled, priority, match, action, params
-                     ) VALUES ($1, $2, $3, $4, $5, $6)
-                     RETURNING id, name, enabled, priority, match, action, params,
+                        name, enabled, priority, match, action, params, audit
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     RETURNING id, name, enabled, priority, match, action, params, audit,
                                created_at, updated_at",
                 )
                 .bind(&policy.name)
@@ -104,6 +108,7 @@ impl Store {
                 .bind(&policy.match_json)
                 .bind(&policy.action)
                 .bind(&policy.params)
+                .bind(policy.audit)
                 .fetch_optional(&self.pool)
                 .await?
             }
@@ -184,6 +189,7 @@ fn row_to_policy(row: &sqlx::postgres::PgRow) -> DnsPolicyRow {
         match_json: row.get("match"),
         action: row.get("action"),
         params: row.get("params"),
+        audit: row.get("audit"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
     }

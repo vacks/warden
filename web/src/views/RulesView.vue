@@ -74,6 +74,7 @@ const form = ref({
   priority: 1000,
   phase: 'request',
   stop: true,
+  audit: true,
   matchAll: false,
   matchMode: 'all' as 'all' | 'any',
   conditions: [] as Condition[],
@@ -637,6 +638,7 @@ function resetForm() {
     priority: 1000,
     phase: 'request',
     stop: true,
+    audit: true,
     matchAll: false,
     matchMode: 'all',
     conditions: [],
@@ -682,6 +684,7 @@ function openEditRule(row: RuleRow) {
     priority: row.priority,
     phase: row.phase,
     stop: row.stop,
+    audit: row.audit !== false,
     matchAll: parsedMatch.matchAll,
     matchMode: parsedMatch.matchMode,
     conditions: parsedMatch.conditions,
@@ -952,6 +955,7 @@ async function saveRule() {
       priority: Number(form.value.priority) || 1000,
       phase: form.value.phase,
       stop: form.value.stop,
+      audit: form.value.audit,
       match,
       actions: buildActions(),
     }
@@ -1113,8 +1117,11 @@ function ruleActionType(row: RuleRow) {
 
 function actionSummary(row: RuleRow) {
   const action = ruleActionType(row)
-  if ((action === 'block' || action === 'reset') && row.actions?.status) return `${actionLabel(action)} ${row.actions.status}`
-  return actionLabel(action)
+  const label =
+    (action === 'block' || action === 'reset') && row.actions?.status
+      ? `${actionLabel(action)} ${row.actions.status}`
+      : actionLabel(action)
+  return `${label}[${row.audit === false ? t('common.auditOff') : t('common.auditOn')}]`
 }
 
 function clearRuleFilters() {
@@ -1527,7 +1534,12 @@ onMounted(load)
               <input v-model="form.stop" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
               {{ t('rules.stop') }}
             </label>
+            <label class="inline-flex items-center gap-2 text-[11px] text-text">
+              <input v-model="form.audit" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
+              {{ t('common.audit') }}
+            </label>
           </div>
+          <p class="mt-1 text-[10px] leading-5 text-muted">{{ t('common.auditHint') }}</p>
         </div>
 
         <section class="rounded-2xl border p-4" style="border-color: color-mix(in srgb, var(--accent) 28%, var(--border))">

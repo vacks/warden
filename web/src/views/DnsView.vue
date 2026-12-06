@@ -36,9 +36,15 @@ const dnsActions = ['proxy', 'direct', 'block', 'redirect', 'forward']
 function dnsActionLabel(action: string) {
   return t(`dns.action.${action}`)
 }
+
+function policyActionLabel(row: DnsPolicy) {
+  const audit = row.audit === false ? t('common.auditOff') : t('common.auditOn')
+  return `${dnsActionLabel(row.action)}[${audit}]`
+}
 const form = ref({
   name: '',
   enabled: true,
+  audit: true,
   priority: 1000,
   action: 'proxy',
   domains: '',
@@ -203,6 +209,7 @@ function resetForm() {
   form.value = {
     name: '',
     enabled: true,
+    audit: true,
     priority: 1000,
     action: 'proxy',
     domains: '',
@@ -243,6 +250,7 @@ function openEdit(row: DnsPolicy) {
   form.value = {
     name: row.name,
     enabled: row.enabled,
+    audit: row.audit !== false,
     priority: row.priority,
     action: row.action,
     domains,
@@ -289,6 +297,7 @@ async function save() {
     const body = {
       name: form.value.name.trim(),
       enabled: form.value.enabled,
+      audit: form.value.audit,
       priority: Number(form.value.priority) || 1000,
       action: form.value.action,
       match,
@@ -491,7 +500,7 @@ onMounted(() => {
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
                   <span class="min-w-0 truncate text-[11.5px] text-text" :title="row.name">{{ row.name }}</span>
-                  <span class="pill shrink-0 text-[9px]" :style="dnsActionStyle(row.action)">{{ dnsActionLabel(row.action) }}</span>
+                  <span class="pill shrink-0 text-[9px]" :style="dnsActionStyle(row.action)">{{ policyActionLabel(row) }}</span>
                   <span class="shrink-0 font-mono text-[9px] text-muted">P{{ row.priority }}</span>
                 </div>
                 <div class="mt-0.5 flex flex-wrap items-center gap-1">
@@ -525,7 +534,7 @@ onMounted(() => {
               style="grid-template-columns: minmax(0, 220px) 92px 56px minmax(0, 1fr) 112px"
             >
               <div class="truncate text-[12px] text-text" :title="row.name">{{ row.name }}</div>
-              <div><span class="pill max-w-full truncate" :style="dnsActionStyle(row.action)">{{ dnsActionLabel(row.action) }}</span></div>
+              <div><span class="pill max-w-full truncate" :style="dnsActionStyle(row.action)">{{ policyActionLabel(row) }}</span></div>
               <div class="font-mono text-[11px] text-muted">{{ row.priority }}</div>
               <div class="min-w-0 truncate font-mono text-[10px] text-muted" :title="policySummary(row)">{{ policySummary(row) }}</div>
               <div class="flex items-center justify-end gap-1">
@@ -704,10 +713,17 @@ onMounted(() => {
               <input v-model="form.redirectIp" class="input font-mono" placeholder="192.0.2.10" required />
             </label>
           </div>
-          <label class="mt-3 inline-flex items-center gap-2 text-[11px] text-text">
-            <input v-model="form.enabled" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-            {{ t('common.enabled') }}
-          </label>
+          <div class="mt-3 flex flex-wrap items-center gap-4">
+            <label class="inline-flex items-center gap-2 text-[11px] text-text">
+              <input v-model="form.enabled" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
+              {{ t('common.enabled') }}
+            </label>
+            <label class="inline-flex items-center gap-2 text-[11px] text-text">
+              <input v-model="form.audit" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
+              {{ t('common.audit') }}
+            </label>
+          </div>
+          <p class="mt-1 text-[10px] leading-5 text-muted">{{ t('common.auditHint') }}</p>
         </div>
 
         <div class="rounded-2xl border p-4" style="border-color: color-mix(in srgb, var(--accent) 28%, var(--border))">

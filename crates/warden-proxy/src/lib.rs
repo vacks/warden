@@ -41,7 +41,9 @@ use warden_tls::{
 use crate::body::{full_body, text_response};
 use crate::body_store::BodyStorage;
 use crate::capture::{CaptureEvent, CaptureHandle, CaptureWriter, spawn_writer};
-use crate::forward::{Counters, Forwarder, RequestContext, TargetPolicy, UpgradeTracker};
+use crate::forward::{
+    ConnectionAudit, Counters, Forwarder, RequestContext, TargetPolicy, UpgradeTracker,
+};
 use crate::spool::{
     SpoolConfig, SpoolHandle, spawn_body_replayer, spawn_capture_replayer, spawn_spool,
 };
@@ -519,44 +521,50 @@ impl ProxyInner {
             return;
         };
 
+        let mut connection_audit = true;
         if self.escape.current() == EscapeMode::Normal {
             let decision = self.rules.connect(&sni, peer.ip(), origin_port);
+            connection_audit = decision.audit();
             match decision.action() {
                 warden_rules::RuleAction::Reset => {
                     metrics::counter!("warden_proxy_rule_reset_total").increment(1);
                     if let Some(fd) = reset_fd {
                         set_tcp_reset(fd);
                     }
-                    self.record_connection(
-                        Uuid::now_v7(),
-                        started_at,
-                        peer,
-                        Some(sni.clone()),
-                        None,
-                        Some(origin_port),
-                        hello.tls_version.clone(),
-                        alpn_string(&hello),
-                        0,
-                        0,
-                        "rule_reset",
-                    );
+                    if connection_audit {
+                        self.record_connection(
+                            Uuid::now_v7(),
+                            started_at,
+                            peer,
+                            Some(sni.clone()),
+                            None,
+                            Some(origin_port),
+                            hello.tls_version.clone(),
+                            alpn_string(&hello),
+                            0,
+                            0,
+                            "rule_reset",
+                        );
+                    }
                     return;
                 }
                 warden_rules::RuleAction::Block => {
                     metrics::counter!("warden_proxy_rule_blocked_total").increment(1);
-                    self.record_connection(
-                        Uuid::now_v7(),
-                        started_at,
-                        peer,
-                        Some(sni.clone()),
-                        None,
-                        Some(origin_port),
-                        hello.tls_version.clone(),
-                        alpn_string(&hello),
-                        0,
-                        0,
-                        "rule_blocked",
-                    );
+                    if connection_audit {
+                        self.record_connection(
+                            Uuid::now_v7(),
+                            started_at,
+                            peer,
+                            Some(sni.clone()),
+                            None,
+                            Some(origin_port),
+                            hello.tls_version.clone(),
+                            alpn_string(&hello),
+                            0,
+                            0,
+                            "rule_blocked",
+                        );
+                    }
                     return;
                 }
                 warden_rules::RuleAction::Relay => {
@@ -578,6 +586,7 @@ impl ProxyInner {
                         server_ip,
                         origin_port,
                         &hello,
+                        connection_audit,
                         "rule_relay",
                     )
                     .await;
@@ -624,6 +633,7 @@ impl ProxyInner {
                     server_ip,
                     origin_port,
                     &hello,
+                    connection_audit,
                     reason,
                 )
                 .await;
@@ -639,6 +649,7 @@ impl ProxyInner {
                     server_ip,
                     origin_port,
                     &hello,
+                    connection_audit,
                 )
                 .await;
             }
@@ -693,6 +704,7 @@ impl ProxyInner {
             None,
         );
         let upgrade = Arc::new(UpgradeTracker::default());
+        let connection_audit = ConnectionAudit::new(true);
         let ctx = RequestContext {
             client_ip: peer.ip(),
             connection_id,
@@ -705,6 +717,7 @@ impl ProxyInner {
             body: self.body.clone(),
             upgrade: upgrade.clone(),
             live: self.live.clone(),
+            connection_audit: connection_audit.clone(),
         };
         let upgraded = Arc::new(AtomicBool::new(false));
         let upgraded_flag = upgraded.clone();
@@ -780,7 +793,7 @@ impl ProxyInner {
             tracing::debug!(%error, "HTTP proxy connection ended");
         }
         upgrade.wait().await;
-        if !upgraded.load(Ordering::Relaxed) {
+        if !upgraded.load(Ordering::Relaxed) && connection_audit.should_record() {
             self.record_connection(
                 connection_id,
                 started_at,
@@ -905,6 +918,7 @@ impl ProxyInner {
             None,
         );
         let upgrade = Arc::new(UpgradeTracker::default());
+        let connection_audit = ConnectionAudit::new(true);
         let ctx = RequestContext {
             client_ip: peer.ip(),
             connection_id,
@@ -917,6 +931,7 @@ impl ProxyInner {
             body: self.body.clone(),
             upgrade: upgrade.clone(),
             live: self.live.clone(),
+            connection_audit: connection_audit.clone(),
         };
         let service = {
             let forwarder = self.forwarder.clone();
@@ -943,19 +958,21 @@ impl ProxyInner {
             tracing::debug!(%error, host = %host, "SOCKS HTTP connection ended");
         }
         upgrade.wait().await;
-        self.record_connection(
-            connection_id,
-            started_at,
-            peer,
-            Some(host),
-            None,
-            Some(port),
-            None,
-            None,
-            counters.up.load(Ordering::Relaxed),
-            counters.down.load(Ordering::Relaxed),
-            "socks_http_closed",
-        );
+        if connection_audit.should_record() {
+            self.record_connection(
+                connection_id,
+                started_at,
+                peer,
+                Some(host),
+                None,
+                Some(port),
+                None,
+                None,
+                counters.up.load(Ordering::Relaxed),
+                counters.down.load(Ordering::Relaxed),
+                "socks_http_closed",
+            );
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1101,6 +1118,7 @@ impl ProxyInner {
         server_ip: Option<IpAddr>,
         origin_port: u16,
         hello: &ClientHelloInfo,
+        audit: bool,
         reason: &'static str,
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -1117,19 +1135,21 @@ impl ProxyInner {
             alpn_string(hello),
         );
         let Some(server_ip) = server_ip else {
-            self.record_connection(
-                connection_id,
-                started_at,
-                peer,
-                Some(sni.to_string()),
-                None,
-                Some(origin_port),
-                hello.tls_version.clone(),
-                alpn_string(hello),
-                0,
-                0,
-                "relay_dns_failed",
-            );
+            if audit {
+                self.record_connection(
+                    connection_id,
+                    started_at,
+                    peer,
+                    Some(sni.to_string()),
+                    None,
+                    Some(origin_port),
+                    hello.tls_version.clone(),
+                    alpn_string(hello),
+                    0,
+                    0,
+                    "relay_dns_failed",
+                );
+            }
             return;
         };
 
@@ -1146,41 +1166,67 @@ impl ProxyInner {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => {
                 tracing::debug!(%error, sni, "relay upstream connect failed");
-                self.record_connection(
-                    connection_id,
-                    started_at,
-                    peer,
-                    Some(sni.to_string()),
-                    Some(server_ip),
-                    Some(origin_port),
-                    hello.tls_version.clone(),
-                    alpn_string(hello),
-                    0,
-                    0,
-                    "relay_connect_failed",
-                );
+                if audit {
+                    self.record_connection(
+                        connection_id,
+                        started_at,
+                        peer,
+                        Some(sni.to_string()),
+                        Some(server_ip),
+                        Some(origin_port),
+                        hello.tls_version.clone(),
+                        alpn_string(hello),
+                        0,
+                        0,
+                        "relay_connect_failed",
+                    );
+                }
                 return;
             }
             Err(_) => {
-                self.record_connection(
-                    connection_id,
-                    started_at,
-                    peer,
-                    Some(sni.to_string()),
-                    Some(server_ip),
-                    Some(origin_port),
-                    hello.tls_version.clone(),
-                    alpn_string(hello),
-                    0,
-                    0,
-                    "relay_connect_timeout",
-                );
+                if audit {
+                    self.record_connection(
+                        connection_id,
+                        started_at,
+                        peer,
+                        Some(sni.to_string()),
+                        Some(server_ip),
+                        Some(origin_port),
+                        hello.tls_version.clone(),
+                        alpn_string(hello),
+                        0,
+                        0,
+                        "relay_connect_timeout",
+                    );
+                }
                 return;
             }
         };
 
         if let Err(error) = tokio::io::AsyncWriteExt::write_all(&mut upstream, &prefix).await {
             tracing::debug!(%error, sni, "relay could not replay ClientHello");
+            if audit {
+                self.record_connection(
+                    connection_id,
+                    started_at,
+                    peer,
+                    Some(sni.to_string()),
+                    Some(server_ip),
+                    Some(origin_port),
+                    hello.tls_version.clone(),
+                    alpn_string(hello),
+                    0,
+                    0,
+                    "relay_replay_failed",
+                );
+            }
+            return;
+        }
+
+        let (bytes_up, bytes_down, copy_failed) = relay_copy(client, upstream).await;
+        let close_reason = if copy_failed { "relay_error" } else { reason };
+        let _ = started;
+        if audit {
             self.record_connection(
                 connection_id,
                 started_at,
@@ -1190,29 +1236,11 @@ impl ProxyInner {
                 Some(origin_port),
                 hello.tls_version.clone(),
                 alpn_string(hello),
-                0,
-                0,
-                "relay_replay_failed",
+                bytes_up,
+                bytes_down,
+                close_reason,
             );
-            return;
         }
-
-        let (bytes_up, bytes_down, copy_failed) = relay_copy(client, upstream).await;
-        let close_reason = if copy_failed { "relay_error" } else { reason };
-        let _ = started;
-        self.record_connection(
-            connection_id,
-            started_at,
-            peer,
-            Some(sni.to_string()),
-            Some(server_ip),
-            Some(origin_port),
-            hello.tls_version.clone(),
-            alpn_string(hello),
-            bytes_up,
-            bytes_down,
-            close_reason,
-        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1226,6 +1254,7 @@ impl ProxyInner {
         server_ip: Option<IpAddr>,
         origin_port: u16,
         hello: &ClientHelloInfo,
+        audit: bool,
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -1254,35 +1283,39 @@ impl ProxyInner {
                         self.bypass.insert((peer.ip(), sni.to_string()), ());
                     }
                     metrics::counter!("warden_proxy_tls_handshake_failures_total").increment(1);
-                    self.record_connection(
-                        connection_id,
-                        started_at,
-                        peer,
-                        Some(sni.to_string()),
-                        server_ip,
-                        Some(origin_port),
-                        hello.tls_version.clone(),
-                        alpn_string(hello),
-                        0,
-                        0,
-                        "tls_handshake_failed",
-                    );
+                    if audit {
+                        self.record_connection(
+                            connection_id,
+                            started_at,
+                            peer,
+                            Some(sni.to_string()),
+                            server_ip,
+                            Some(origin_port),
+                            hello.tls_version.clone(),
+                            alpn_string(hello),
+                            0,
+                            0,
+                            "tls_handshake_failed",
+                        );
+                    }
                     return;
                 }
                 Err(_) => {
-                    self.record_connection(
-                        connection_id,
-                        started_at,
-                        peer,
-                        Some(sni.to_string()),
-                        server_ip,
-                        Some(origin_port),
-                        hello.tls_version.clone(),
-                        alpn_string(hello),
-                        0,
-                        0,
-                        "tls_handshake_timeout",
-                    );
+                    if audit {
+                        self.record_connection(
+                            connection_id,
+                            started_at,
+                            peer,
+                            Some(sni.to_string()),
+                            server_ip,
+                            Some(origin_port),
+                            hello.tls_version.clone(),
+                            alpn_string(hello),
+                            0,
+                            0,
+                            "tls_handshake_timeout",
+                        );
+                    }
                     return;
                 }
             };
@@ -1312,6 +1345,7 @@ impl ProxyInner {
             "host_mismatch": false,
         });
         let upgrade = Arc::new(UpgradeTracker::default());
+        let connection_audit = ConnectionAudit::new(audit);
         let ctx = RequestContext {
             client_ip: peer.ip(),
             connection_id,
@@ -1324,6 +1358,7 @@ impl ProxyInner {
             body: self.body.clone(),
             upgrade: upgrade.clone(),
             live: self.live.clone(),
+            connection_audit: connection_audit.clone(),
         };
 
         let service = {
@@ -1368,19 +1403,21 @@ impl ProxyInner {
         upgrade.wait().await;
         let bytes_up = counters.up.load(Ordering::Relaxed);
         let bytes_down = counters.down.load(Ordering::Relaxed);
-        self.record_connection(
-            connection_id,
-            started_at,
-            peer,
-            Some(sni.to_string()),
-            server_ip,
-            Some(origin_port),
-            tls_version,
-            negotiated_alpn.or_else(|| alpn_string(hello)),
-            bytes_up,
-            bytes_down,
-            close_reason,
-        );
+        if connection_audit.should_record() {
+            self.record_connection(
+                connection_id,
+                started_at,
+                peer,
+                Some(sni.to_string()),
+                server_ip,
+                Some(origin_port),
+                tls_version,
+                negotiated_alpn.or_else(|| alpn_string(hello)),
+                bytes_up,
+                bytes_down,
+                close_reason,
+            );
+        }
     }
 
     async fn handle_http(&self, stream: TcpStream, peer: SocketAddr) {
@@ -1398,6 +1435,7 @@ impl ProxyInner {
             None,
         );
         let upgrade = Arc::new(UpgradeTracker::default());
+        let connection_audit = ConnectionAudit::new(true);
         let ctx = RequestContext {
             client_ip: peer.ip(),
             connection_id,
@@ -1410,6 +1448,7 @@ impl ProxyInner {
             body: self.body.clone(),
             upgrade: upgrade.clone(),
             live: self.live.clone(),
+            connection_audit: connection_audit.clone(),
         };
         let service = {
             let forwarder = self.forwarder.clone();
@@ -1440,19 +1479,21 @@ impl ProxyInner {
         upgrade.wait().await;
         let bytes_up = counters.up.load(Ordering::Relaxed);
         let bytes_down = counters.down.load(Ordering::Relaxed);
-        self.record_connection(
-            connection_id,
-            started_at,
-            peer,
-            None,
-            None,
-            None,
-            None,
-            None,
-            bytes_up,
-            bytes_down,
-            if ok { "http_closed" } else { "http_error" },
-        );
+        if connection_audit.should_record() {
+            self.record_connection(
+                connection_id,
+                started_at,
+                peer,
+                None,
+                None,
+                None,
+                None,
+                None,
+                bytes_up,
+                bytes_down,
+                if ok { "http_closed" } else { "http_error" },
+            );
+        }
     }
 
     /// Registers an open connection in the in-memory live registry. The

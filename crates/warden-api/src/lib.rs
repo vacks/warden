@@ -292,6 +292,8 @@ struct RuleRequest {
     actions: Value,
     #[serde(default = "default_true")]
     stop: bool,
+    #[serde(default = "default_true")]
+    audit: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -315,6 +317,8 @@ struct DnsPolicyRequest {
     action: String,
     #[serde(default)]
     params: Value,
+    #[serde(default = "default_true")]
+    audit: bool,
 }
 
 fn default_true() -> bool {
@@ -2337,6 +2341,7 @@ async fn build_rule(
         match_json: request.match_json.clone(),
         actions_json: request.actions.clone(),
         stop: request.stop,
+        audit: request.audit,
     })
 }
 
@@ -2410,6 +2415,7 @@ fn rule_json(row: &warden_store::RuleRow) -> Value {
         "match": row.match_json,
         "actions": row.actions_json,
         "stop": row.stop,
+        "audit": row.audit,
         "version": row.version,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
@@ -2750,6 +2756,7 @@ fn build_policy(request: DnsPolicyRequest) -> Result<warden_store::NewDnsPolicy,
         match_json: request.match_json,
         action,
         params: request.params,
+        audit: request.audit,
     })
 }
 
@@ -2762,6 +2769,7 @@ fn policy_json(row: &warden_store::DnsPolicyRow) -> Value {
         "match": row.match_json,
         "action": row.action,
         "params": row.params,
+        "audit": row.audit,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     })

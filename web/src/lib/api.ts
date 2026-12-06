@@ -194,6 +194,7 @@ export interface RuleRow {
   match: Record<string, unknown>
   actions: Record<string, unknown>
   stop: boolean
+  audit: boolean
   version: number
   created_at: string
   updated_at: string
@@ -217,6 +218,7 @@ export interface DnsPolicy {
   match: Record<string, unknown>
   action: string
   params: Record<string, unknown>
+  audit: boolean
   created_at: string
   updated_at: string
 }

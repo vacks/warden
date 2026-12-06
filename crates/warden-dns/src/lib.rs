@@ -212,6 +212,7 @@ struct CompiledPolicy {
     priority: i32,
     matcher: PolicyMatcher,
     action: PolicyAction,
+    audit: bool,
 }
 
 #[derive(Default)]
@@ -326,6 +327,7 @@ struct Decision {
     action: PolicyAction,
     action_label: String,
     policy_id: Option<Uuid>,
+    audit: bool,
 }
 
 impl Decision {
@@ -334,6 +336,7 @@ impl Decision {
             action_label: action.label().to_string(),
             action,
             policy_id,
+            audit: true,
         }
     }
 }
@@ -1071,6 +1074,7 @@ impl DnsInner {
                     action: policy.action.clone(),
                     action_label: policy.action.label().to_string(),
                     policy_id: Some(policy.id),
+                    audit: policy.audit,
                 });
                 false
             });
@@ -1115,6 +1119,7 @@ impl DnsInner {
         let mut cache_hit = false;
         let mut action = decision.action_label.clone();
         let mut rcode = ResponseCode::NoError;
+        let record_audit = decision.audit;
 
         match &decision.action {
             PolicyAction::Block => {
@@ -1242,6 +1247,9 @@ impl DnsInner {
 
         response.metadata.response_code = rcode;
         response.metadata.recursion_available = true;
+        if !record_audit {
+            return (response, None);
+        }
         let answer_values = records_json(&response);
         if !answer_values.is_empty() {
             answers_json = Some(Value::Array(answer_values));
@@ -1432,13 +1440,15 @@ fn records_json(message: &Message) -> Vec<Value> {
 }
 
 fn compile_policy(row: &DnsPolicyRow) -> anyhow::Result<CompiledPolicy> {
-    compile_policy_parts(
+    let mut policy = compile_policy_parts(
         row.id,
         row.priority,
         &row.action,
         &row.match_json,
         &row.params,
-    )
+    )?;
+    policy.audit = row.audit;
+    Ok(policy)
 }
 
 fn compile_policy_parts(
@@ -1543,6 +1553,7 @@ fn compile_policy_parts(
         priority,
         matcher,
         action,
+        audit: true,
     })
 }
 
@@ -2051,6 +2062,7 @@ mod tests {
                 qtypes: Vec::new(),
             },
             action: PolicyAction::Proxy,
+            audit: true,
         }));
         set.insert(Arc::new(CompiledPolicy {
             id: Uuid::from_u128(2),
@@ -2061,6 +2073,7 @@ mod tests {
                 qtypes: Vec::new(),
             },
             action: PolicyAction::Direct,
+            audit: true,
         }));
         set.sort();
         let mut ids = Vec::new();
@@ -2088,6 +2101,7 @@ mod tests {
                 qtypes: Vec::new(),
             },
             action: PolicyAction::Block,
+            audit: true,
         }));
         let client_ip: IpAddr = "10.0.0.5".parse().unwrap();
         let mut matched = false;

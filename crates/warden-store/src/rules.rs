@@ -15,6 +15,7 @@ pub struct RuleRow {
     pub match_json: Value,
     pub actions_json: Value,
     pub stop: bool,
+    pub audit: bool,
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -29,6 +30,7 @@ pub struct NewRule {
     pub match_json: Value,
     pub actions_json: Value,
     pub stop: bool,
+    pub audit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +78,7 @@ impl Store {
 
     pub async fn list_rules(&self) -> anyhow::Result<Vec<RuleRow>> {
         let rows = sqlx::query(
-            "SELECT id, name, enabled, priority, phase, match, actions, stop, version,
+            "SELECT id, name, enabled, priority, phase, match, actions, stop, audit, version,
                     created_at, updated_at
              FROM rules
              ORDER BY priority, id",
@@ -96,11 +98,11 @@ impl Store {
                 sqlx::query(
                     "UPDATE rules SET
                         name = $2, enabled = $3, priority = $4, phase = $5,
-                        match = $6, actions = $7, stop = $8,
+                        match = $6, actions = $7, stop = $8, audit = $9,
                         version = version + 1, updated_at = now()
                      WHERE id = $1
                      RETURNING id, name, enabled, priority, phase, match, actions, stop,
-                               version, created_at, updated_at",
+                               audit, version, created_at, updated_at",
                 )
                 .bind(id)
                 .bind(&rule.name)
@@ -110,16 +112,17 @@ impl Store {
                 .bind(&rule.match_json)
                 .bind(&rule.actions_json)
                 .bind(rule.stop)
+                .bind(rule.audit)
                 .fetch_optional(&self.pool)
                 .await?
             }
             None => {
                 sqlx::query(
                     "INSERT INTO rules (
-                        name, enabled, priority, phase, match, actions, stop
-                     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        name, enabled, priority, phase, match, actions, stop, audit
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                      RETURNING id, name, enabled, priority, phase, match, actions, stop,
-                               version, created_at, updated_at",
+                               audit, version, created_at, updated_at",
                 )
                 .bind(&rule.name)
                 .bind(rule.enabled)
@@ -128,6 +131,7 @@ impl Store {
                 .bind(&rule.match_json)
                 .bind(&rule.actions_json)
                 .bind(rule.stop)
+                .bind(rule.audit)
                 .fetch_optional(&self.pool)
                 .await?
             }
@@ -144,7 +148,7 @@ impl Store {
             "UPDATE rules SET enabled = $2, updated_at = now()
              WHERE id = $1
              RETURNING id, name, enabled, priority, phase, match, actions, stop,
-                       version, created_at, updated_at",
+                       audit, version, created_at, updated_at",
         )
         .bind(id)
         .bind(enabled)
@@ -286,6 +290,7 @@ fn row_to_rule(row: &sqlx::postgres::PgRow) -> RuleRow {
         match_json: row.get("match"),
         actions_json: row.get("actions"),
         stop: row.get("stop"),
+        audit: row.get("audit"),
         version: row.get("version"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),

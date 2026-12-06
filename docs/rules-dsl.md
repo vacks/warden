@@ -78,6 +78,7 @@ rules:
     priority: 100
     phase: request
     stop: true
+    audit: true
     match:
       all:
         - domain: { suffix: doubleclick.net }
@@ -97,6 +98,7 @@ rules:
 | `priority` | 执行顺序，越小越先 |
 | `phase` | 执行阶段 |
 | `stop` | 命中后是否停止后续规则，默认 true |
+| `audit` | 是否记录命中流量的审计，默认 true；关闭后不写连接/流量/正文/流审计 |
 | `match` | 匹配表达式 |
 | `actions` | 动作列表 |
 | `description` | 可选说明 |

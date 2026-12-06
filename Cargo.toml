@@ -65,7 +65,7 @@ getrandom = "0.4"
 rsa = "0.10"
 idna = "1"
 time = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["full"] }
 http-body-util = "0.1"

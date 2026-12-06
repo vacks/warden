@@ -534,7 +534,7 @@ onMounted(() => {
               style="grid-template-columns: minmax(0, 220px) 92px 56px minmax(0, 1fr) 112px"
             >
               <div class="truncate text-[12px] text-text" :title="row.name">{{ row.name }}</div>
-              <div><span class="pill max-w-full truncate" :style="dnsActionStyle(row.action)">{{ policyActionLabel(row) }}</span></div>
+              <div><span class="pill max-w-full truncate" :style="dnsActionStyle(row.action)" :title="policyActionLabel(row)">{{ policyActionLabel(row) }}</span></div>
               <div class="font-mono text-[11px] text-muted">{{ row.priority }}</div>
               <div class="min-w-0 truncate font-mono text-[10px] text-muted" :title="policySummary(row)">{{ policySummary(row) }}</div>
               <div class="flex items-center justify-end gap-1">

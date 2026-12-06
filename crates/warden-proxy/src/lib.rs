@@ -750,6 +750,9 @@ impl ProxyInner {
                         if inner.escape.current() == EscapeMode::Normal {
                             let decision = inner.rules.connect(&host, peer.ip(), port);
                             connect_audit = decision.audit();
+                            if !connect_audit {
+                                ctx.connection_audit.record_suppressed();
+                            }
                             if matches!(
                                 decision.action(),
                                 warden_rules::RuleAction::Block | warden_rules::RuleAction::Reset

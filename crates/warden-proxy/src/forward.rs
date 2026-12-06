@@ -212,30 +212,26 @@ pub struct ConnectionAudit {
 impl ConnectionAudit {
     pub fn new(enabled: bool) -> Arc<Self> {
         let audit = Self::default();
-        audit.force_off.store(!enabled, Ordering::Relaxed);
+        audit.force_off.store(!enabled, Ordering::Release);
         Arc::new(audit)
     }
 
     pub fn enabled(&self) -> bool {
-        !self.force_off.load(Ordering::Relaxed)
-    }
-
-    pub fn force_off(&self) {
-        self.force_off.store(true, Ordering::Relaxed);
+        !self.force_off.load(Ordering::Acquire)
     }
 
     pub fn record_audited(&self) {
-        self.recorded.fetch_add(1, Ordering::Relaxed);
+        self.recorded.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn record_suppressed(&self) {
-        self.suppressed.fetch_add(1, Ordering::Relaxed);
+        self.suppressed.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn should_record(&self) -> bool {
         self.enabled()
-            && (self.recorded.load(Ordering::Relaxed) > 0
-                || self.suppressed.load(Ordering::Relaxed) == 0)
+            && (self.recorded.load(Ordering::Acquire) > 0
+                || self.suppressed.load(Ordering::Acquire) == 0)
     }
 }
 
@@ -526,7 +522,6 @@ impl Forwarder {
             let decision = self.rules.connect(&meta.host, ctx.client_ip, port);
             if !decision.audit() {
                 meta.audit.store(false, Ordering::Relaxed);
-                meta.connection_audit.force_off();
             }
             if matches!(decision.action(), RuleAction::Block | RuleAction::Reset) {
                 meta.action = decision.action_label().to_string();
@@ -545,7 +540,6 @@ impl Forwarder {
             let connect_decision = self.rules.connect(&meta.host, ctx.client_ip, port);
             if !connect_decision.audit() {
                 meta.audit.store(false, Ordering::Relaxed);
-                meta.connection_audit.force_off();
             }
             if matches!(
                 connect_decision.action(),
@@ -2097,59 +2091,59 @@ fn emit_transaction(
     inline_bodies: Option<Value>,
 ) {
     let transaction_id = meta.transaction_id;
-    let transaction = NewTransaction {
-        ts: meta.started_at,
-        id: transaction_id,
-        connection_id: Some(meta.connection_id),
-        client_ip: meta.client_ip,
-        scheme: meta.scheme.clone(),
-        host: meta.host.clone(),
-        port: meta.port,
-        method: meta.method.clone(),
-        path: meta.path.clone(),
-        query: meta.query.clone(),
-        http_version: Some(meta.http_version.clone()),
-        status: Some(status),
-        req_bytes: clamp_i64(req_bytes),
-        resp_bytes: clamp_i64(resp_bytes),
-        duration_us: Some(clamp_i64(duration.as_micros() as u64)),
-        ttfb_us: ttfb.map(|value| clamp_i64(value.as_micros() as u64)),
-        rule_ids: if meta.rule_ids.is_empty() {
-            None
-        } else {
-            Some(meta.rule_ids.clone())
-        },
-        action: Some(meta.action.clone()),
-        error: error.clone(),
-        flags: meta.body_flags.load(Ordering::Relaxed),
-    };
-    let request_body_done_us = {
-        let value = meta.request_body_done_us.load(Ordering::Relaxed);
-        (value > 0).then_some(value)
-    };
-    let details = NewTransactionDetails {
-        ts: meta.started_at,
-        transaction_id,
-        req_headers: Some((*meta.request_headers).clone()),
-        resp_headers: response_headers,
-        trailers,
-        tls: if meta.tls.is_null() {
-            None
-        } else {
-            Some((*meta.tls).clone())
-        },
-        timings: Some(json!({
-            "received_us": 0,
-            "rules_us": meta.rules_done_us,
-            "upstream_start_us": meta.upstream_start_us,
-            "request_body_done_us": request_body_done_us,
-            "ttfb_us": ttfb.map(|value| value.as_micros()),
-            "duration_us": duration.as_micros(),
-        })),
-        inline_bodies,
-    };
     if meta.audit.load(Ordering::Relaxed) {
         meta.connection_audit.record_audited();
+        let transaction = NewTransaction {
+            ts: meta.started_at,
+            id: transaction_id,
+            connection_id: Some(meta.connection_id),
+            client_ip: meta.client_ip,
+            scheme: meta.scheme.clone(),
+            host: meta.host.clone(),
+            port: meta.port,
+            method: meta.method.clone(),
+            path: meta.path.clone(),
+            query: meta.query.clone(),
+            http_version: Some(meta.http_version.clone()),
+            status: Some(status),
+            req_bytes: clamp_i64(req_bytes),
+            resp_bytes: clamp_i64(resp_bytes),
+            duration_us: Some(clamp_i64(duration.as_micros() as u64)),
+            ttfb_us: ttfb.map(|value| clamp_i64(value.as_micros() as u64)),
+            rule_ids: if meta.rule_ids.is_empty() {
+                None
+            } else {
+                Some(meta.rule_ids.clone())
+            },
+            action: Some(meta.action.clone()),
+            error: error.clone(),
+            flags: meta.body_flags.load(Ordering::Relaxed),
+        };
+        let request_body_done_us = {
+            let value = meta.request_body_done_us.load(Ordering::Relaxed);
+            (value > 0).then_some(value)
+        };
+        let details = NewTransactionDetails {
+            ts: meta.started_at,
+            transaction_id,
+            req_headers: Some((*meta.request_headers).clone()),
+            resp_headers: response_headers,
+            trailers,
+            tls: if meta.tls.is_null() {
+                None
+            } else {
+                Some((*meta.tls).clone())
+            },
+            timings: Some(json!({
+                "received_us": 0,
+                "rules_us": meta.rules_done_us,
+                "upstream_start_us": meta.upstream_start_us,
+                "request_body_done_us": request_body_done_us,
+                "ttfb_us": ttfb.map(|value| value.as_micros()),
+                "duration_us": duration.as_micros(),
+            })),
+            inline_bodies,
+        };
         capture.try_send(CaptureEvent::Transaction {
             transaction: Box::new(transaction),
             details: Box::new(details),

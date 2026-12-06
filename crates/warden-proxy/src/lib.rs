@@ -500,6 +500,7 @@ impl ProxyInner {
                     started_at,
                     &host,
                     port,
+                    true,
                     "relay_no_sni",
                 )
                 .await;
@@ -656,8 +657,14 @@ impl ProxyInner {
         }
     }
 
-    async fn handle_tunnel<S>(&self, mut stream: S, peer: SocketAddr, host: String, port: u16)
-    where
+    async fn handle_tunnel<S>(
+        &self,
+        mut stream: S,
+        peer: SocketAddr,
+        host: String,
+        port: u16,
+        audit: bool,
+    ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let timeout = Duration::from_secs(self.config.proxy.handshake_timeout_secs.max(1));
@@ -683,6 +690,7 @@ impl ProxyInner {
                 Utc::now(),
                 &host,
                 port,
+                audit,
                 "connect_relay",
             )
             .await;
@@ -738,8 +746,10 @@ impl ProxyInner {
                                 "warden: CONNECT requires host:port",
                             ));
                         };
+                        let mut connect_audit = true;
                         if inner.escape.current() == EscapeMode::Normal {
                             let decision = inner.rules.connect(&host, peer.ip(), port);
+                            connect_audit = decision.audit();
                             if matches!(
                                 decision.action(),
                                 warden_rules::RuleAction::Block | warden_rules::RuleAction::Reset
@@ -760,7 +770,13 @@ impl ProxyInner {
                             match on_upgrade.await {
                                 Ok(upgraded) => {
                                     tunnel_inner
-                                        .handle_tunnel(TokioIo::new(upgraded), peer, host, port)
+                                        .handle_tunnel(
+                                            TokioIo::new(upgraded),
+                                            peer,
+                                            host,
+                                            port,
+                                            connect_audit,
+                                        )
                                         .await;
                                 }
                                 Err(error) => {
@@ -984,6 +1000,7 @@ impl ProxyInner {
         started_at: DateTime<Utc>,
         host: &str,
         port: u16,
+        audit: bool,
         reason: &'static str,
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -1001,19 +1018,21 @@ impl ProxyInner {
         );
         let timeout = Duration::from_secs(self.config.proxy.connect_timeout_secs.max(1));
         let Some(server_ip) = self.resolve_host(host, port, timeout).await else {
-            self.record_connection(
-                connection_id,
-                started_at,
-                peer,
-                Some(host.to_string()),
-                None,
-                Some(port),
-                None,
-                None,
-                0,
-                0,
-                "relay_dns_failed",
-            );
+            if audit {
+                self.record_connection(
+                    connection_id,
+                    started_at,
+                    peer,
+                    Some(host.to_string()),
+                    None,
+                    Some(port),
+                    None,
+                    None,
+                    0,
+                    0,
+                    "relay_dns_failed",
+                );
+            }
             return;
         };
         active.update(|connection| connection.server_ip = Some(server_ip));
@@ -1028,19 +1047,21 @@ impl ProxyInner {
         {
             Ok(Ok(stream)) => stream,
             _ => {
-                self.record_connection(
-                    connection_id,
-                    started_at,
-                    peer,
-                    Some(host.to_string()),
-                    Some(server_ip),
-                    Some(port),
-                    None,
-                    None,
-                    0,
-                    0,
-                    "relay_connect_failed",
-                );
+                if audit {
+                    self.record_connection(
+                        connection_id,
+                        started_at,
+                        peer,
+                        Some(host.to_string()),
+                        Some(server_ip),
+                        Some(port),
+                        None,
+                        None,
+                        0,
+                        0,
+                        "relay_connect_failed",
+                    );
+                }
                 return;
             }
         };
@@ -1049,19 +1070,21 @@ impl ProxyInner {
             return;
         }
         let (bytes_up, bytes_down, failed) = relay_copy(client, upstream).await;
-        self.record_connection(
-            connection_id,
-            started_at,
-            peer,
-            Some(host.to_string()),
-            Some(server_ip),
-            Some(port),
-            None,
-            None,
-            bytes_up,
-            bytes_down,
-            if failed { "relay_error" } else { reason },
-        );
+        if audit {
+            self.record_connection(
+                connection_id,
+                started_at,
+                peer,
+                Some(host.to_string()),
+                Some(server_ip),
+                Some(port),
+                None,
+                None,
+                bytes_up,
+                bytes_down,
+                if failed { "relay_error" } else { reason },
+            );
+        }
     }
 
     async fn resolve_host(&self, host: &str, port: u16, timeout: Duration) -> Option<IpAddr> {

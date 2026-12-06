@@ -52,6 +52,7 @@ pub struct AppState {
     pub login_guard: Arc<tokio::sync::Mutex<std::collections::HashMap<String, auth::LoginState>>>,
     pub login_slots: Arc<tokio::sync::Semaphore>,
     dashboard_cache: Arc<std::sync::Mutex<Option<(std::time::Instant, Value)>>>,
+    body_size_cache: Arc<std::sync::Mutex<Option<(Instant, u64)>>>,
 }
 
 /// The dashboard is a summary view; a short shared cache keeps multiple open
@@ -1543,12 +1544,56 @@ async fn get_retention(State(state): State<AppState>) -> Result<Json<Value>, Api
     Ok(Json(effective_retention(&state).await?))
 }
 
+const BODY_SIZE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn directory_bytes(root: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                stack.push(entry.path());
+            } else if file_type.is_file() {
+                if let Ok(metadata) = entry.metadata() {
+                    total = total.saturating_add(metadata.len());
+                }
+            }
+        }
+    }
+    total
+}
+
+async fn body_disk_bytes(state: &AppState) -> u64 {
+    if let Ok(cache) = state.body_size_cache.lock() {
+        if let Some((at, bytes)) = *cache {
+            if at.elapsed() < BODY_SIZE_CACHE_TTL {
+                return bytes;
+            }
+        }
+    }
+    let root = state.config.storage.data_dir.join("bodies");
+    let bytes = tokio::task::spawn_blocking(move || directory_bytes(&root))
+        .await
+        .unwrap_or(0);
+    if let Ok(mut cache) = state.body_size_cache.lock() {
+        *cache = Some((Instant::now(), bytes));
+    }
+    bytes
+}
+
 async fn retention_stats(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let stats = state
         .store
         .retention_stats()
         .await
         .map_err(ApiError::store)?;
+    let body_disk = body_disk_bytes(&state).await;
     Ok(Json(json!({
         "database_bytes": stats.database_bytes,
         "approximate": true,
@@ -1562,6 +1607,7 @@ async fn retention_stats(State(state): State<AppState>) -> Result<Json<Value>, A
             "rows": stats.bodies,
             "streams": stats.streams,
             "bytes": stats.body_bytes,
+            "disk_bytes": body_disk,
         },
         "dns": {
             "rows": stats.dns_queries,
@@ -2743,6 +2789,7 @@ pub async fn serve(
         login_guard: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         login_slots: Arc::new(tokio::sync::Semaphore::new(4)),
         dashboard_cache: Arc::new(std::sync::Mutex::new(None)),
+        body_size_cache: Arc::new(std::sync::Mutex::new(None)),
     };
 
     let listener = tokio::net::TcpListener::bind(addr).await?;

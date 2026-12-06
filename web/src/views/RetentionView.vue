@@ -19,6 +19,7 @@ interface RetentionStats {
   body: {
     rows: number
     bytes: number
+    disk_bytes: number
     streams: number
   }
   dns: { rows: number; bytes: number }
@@ -125,11 +126,14 @@ const statCards = computed(() => {
       title: t('retention.stats.body'),
       icon: Archive,
       tone: 'teal',
-      value: formatNumber(s.body.rows),
-      unit: t('retention.stats.rows'),
-      detail: `${formatNumber(s.body.streams)} ${t('retention.stats.streams')}`,
+      value: formatBytes(s.body.disk_bytes),
+      unit: '',
+      detail: t('retention.stats.bodyDetail', {
+        rows: formatNumber(s.body.rows),
+        streams: formatNumber(s.body.streams),
+      }),
       days: form.value.body_days,
-      extra: formatBytes(s.body.bytes),
+      extra: t('retention.stats.dbShort', { size: formatBytes(s.body.bytes) }),
     },
     {
       key: 'dns',

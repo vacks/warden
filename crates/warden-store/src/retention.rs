@@ -148,8 +148,11 @@ impl Store {
         if !valid {
             anyhow::bail!("invalid retention table name");
         }
+        // ctid is unique only inside a partition, so the outer DELETE must
+        // carry the same timestamp predicate. Without it, a ctid from an old
+        // partition can match a recent row in another partition and delete it.
         let sql = format!(
-            "DELETE FROM {table} WHERE ctid IN (
+            "DELETE FROM {table} WHERE ts < $1 AND ctid IN (
                  SELECT ctid FROM {table} WHERE ts < $1 LIMIT 10000
              )"
         );
@@ -170,9 +173,7 @@ impl Store {
     pub async fn prune_streams_before(&self, cutoff: DateTime<Utc>) -> anyhow::Result<u64> {
         self.drop_old_partitions("stream_messages", cutoff).await?;
         self.drop_old_partitions("streams", cutoff).await?;
-        sqlx::query("DELETE FROM stream_messages WHERE ts < $1")
-            .bind(cutoff)
-            .execute(&self.pool)
+        self.delete_before_in_batches("stream_messages", cutoff)
             .await?;
         let rows = self.delete_before_in_batches("streams", cutoff).await?;
         Ok(rows)

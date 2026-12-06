@@ -57,6 +57,23 @@ function closeReasonStyle(reason?: string | null) {
   return { background: 'var(--teal-soft)', color: 'var(--teal)' }
 }
 
+function connectionState(row: ConnectionRow) {
+  if (!row.ended_at) {
+    return {
+      label: t('status.active'),
+      style: { background: 'var(--teal-soft)', color: 'var(--teal)' },
+    }
+  }
+  return {
+    label: closeReasonLabel(row.close_reason),
+    style: closeReasonStyle(row.close_reason),
+  }
+}
+
+function connectionBytes(row: ConnectionRow, value: number) {
+  return row.ended_at ? formatBytes(value) : '—'
+}
+
 function streamStatusStyle(row: StreamRow) {
   if (row.error) return { background: 'var(--danger-soft)', color: 'var(--danger)' }
   return statusPillStyle(row.status)
@@ -135,9 +152,9 @@ function streamLabel(row: StreamRow) {
             <span class="pill shrink-0" :style="protocolStyle(row.tls_version || t('sessions.transportTcp'))">{{ row.tls_version || t('sessions.transportTcp') }}</span>
             <span class="truncate font-mono text-[9px] text-muted">{{ row.alpn || '' }}</span>
           </span>
-          <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_up)">{{ formatBytes(row.bytes_up) }}</span>
-          <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_down)">{{ formatBytes(row.bytes_down) }}</span>
-          <span class="pill max-w-full truncate font-mono text-[9.5px]" :style="closeReasonStyle(row.close_reason)" :title="closeReasonLabel(row.close_reason)">{{ closeReasonLabel(row.close_reason) }}</span>
+          <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_up)">{{ connectionBytes(row, row.bytes_up) }}</span>
+          <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_down)">{{ connectionBytes(row, row.bytes_down) }}</span>
+          <span class="pill max-w-full truncate font-mono text-[9.5px]" :style="connectionState(row).style" :title="connectionState(row).label">{{ connectionState(row).label }}</span>
         </div>
         <div
           v-for="row in connectionRows"
@@ -154,10 +171,10 @@ function streamLabel(row: StreamRow) {
             <span class="block truncate font-mono text-[10.5px] text-text" :title="row.sni || row.server_ip || '—'">{{ row.sni || row.server_ip || '—' }}</span>
             <span class="mt-0.5 flex items-center gap-1.5">
               <span class="truncate font-mono text-[9px] text-muted" :title="endpoint(row.client_ip, row.client_port)">{{ row.client_ip }}</span>
-              <span class="pill max-w-full truncate font-mono text-[9px]" :style="closeReasonStyle(row.close_reason)" :title="closeReasonLabel(row.close_reason)">{{ closeReasonLabel(row.close_reason) }}</span>
+              <span class="pill max-w-full truncate font-mono text-[9px]" :style="connectionState(row).style" :title="connectionState(row).label">{{ connectionState(row).label }}</span>
             </span>
           </span>
-          <span class="text-right font-mono text-[9.5px] text-muted" :title="String(row.bytes_down)">{{ formatBytes(row.bytes_down) }}</span>
+          <span class="text-right font-mono text-[9.5px] text-muted" :title="String(row.bytes_down)">{{ connectionBytes(row, row.bytes_down) }}</span>
         </div>
       </template>
 

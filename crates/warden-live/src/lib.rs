@@ -11,6 +11,7 @@ use uuid::Uuid;
 const DEFAULT_CAPACITY: usize = 4096;
 const MAX_SUBSCRIBERS: usize = 8;
 const MAX_ACTIVE: usize = 5000;
+const MAX_ACTIVE_CONNECTIONS: usize = 5000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +53,51 @@ pub struct LiveEvent {
     pub complete: bool,
 }
 
+/// In-memory view of a connection that is still open. Connection rows are
+/// written to PostgreSQL only when the connection closes; this snapshot lets
+/// the sessions page show and count live connections without touching the
+/// database.
+#[derive(Clone, Debug, Serialize)]
+pub struct LiveConnection {
+    pub id: Uuid,
+    pub ts: DateTime<Utc>,
+    pub client_ip: IpAddr,
+    pub client_port: i32,
+    pub server_ip: Option<IpAddr>,
+    pub server_port: Option<i32>,
+    pub sni: Option<String>,
+    pub tls_version: Option<String>,
+    pub alpn: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub bytes_up: i64,
+    pub bytes_down: i64,
+    pub close_reason: Option<String>,
+}
+
+/// Removes the connection from the live registry when dropped, so every exit
+/// path (including early errors) stops showing it as active.
+pub struct LiveConnectionGuard {
+    hub: LiveHub,
+    id: Uuid,
+}
+
+impl LiveConnectionGuard {
+    pub fn update(&self, update: impl FnOnce(&mut LiveConnection)) {
+        self.hub.update_connection(self.id, update);
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+}
+
+impl Drop for LiveConnectionGuard {
+    fn drop(&mut self) {
+        self.hub.connection_finished(self.id);
+    }
+}
+
 #[derive(Clone)]
 pub struct LiveHub {
     inner: Arc<Inner>,
@@ -60,6 +106,7 @@ pub struct LiveHub {
 struct Inner {
     tx: broadcast::Sender<Arc<LiveEvent>>,
     active: Mutex<HashMap<Uuid, Arc<LiveTransaction>>>,
+    connections: Mutex<HashMap<Uuid, LiveConnection>>,
     subscribers: AtomicUsize,
 }
 
@@ -87,6 +134,7 @@ impl LiveHub {
             inner: Arc::new(Inner {
                 tx,
                 active: Mutex::new(HashMap::new()),
+                connections: Mutex::new(HashMap::new()),
                 subscribers: AtomicUsize::new(0),
             }),
         }
@@ -180,6 +228,52 @@ impl LiveHub {
             .unwrap_or(0)
     }
 
+    /// Registers a live connection. The returned guard removes it from the
+    /// registry on drop; callers should also invoke `connection_finished` when
+    /// the persisted connection row is queued, so the transition is immediate.
+    pub fn start_connection(&self, connection: LiveConnection) -> LiveConnectionGuard {
+        let id = connection.id;
+        if let Ok(mut connections) = self.inner.connections.lock()
+            && (connections.contains_key(&id) || connections.len() < MAX_ACTIVE_CONNECTIONS)
+        {
+            connections.insert(id, connection);
+        }
+        LiveConnectionGuard {
+            hub: self.clone(),
+            id,
+        }
+    }
+
+    pub fn update_connection(&self, id: Uuid, update: impl FnOnce(&mut LiveConnection)) {
+        if let Ok(mut connections) = self.inner.connections.lock()
+            && let Some(connection) = connections.get_mut(&id)
+        {
+            update(connection);
+        }
+    }
+
+    pub fn connection_finished(&self, id: Uuid) {
+        if let Ok(mut connections) = self.inner.connections.lock() {
+            connections.remove(&id);
+        }
+    }
+
+    pub fn active_connections(&self) -> Vec<LiveConnection> {
+        self.inner
+            .connections
+            .lock()
+            .map(|connections| connections.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn active_connection_count(&self) -> usize {
+        self.inner
+            .connections
+            .lock()
+            .map(|connections| connections.len())
+            .unwrap_or(0)
+    }
+
     pub fn subscriber_count(&self) -> usize {
         self.inner.subscribers.load(Ordering::Relaxed)
     }
@@ -229,5 +323,41 @@ mod tests {
         let event = subscription.receiver.recv().await.expect("event");
         assert!(event.complete);
         assert!(hub.active().is_empty());
+    }
+
+    #[tokio::test]
+    async fn tracks_live_connections() {
+        let hub = LiveHub::new();
+        let id = Uuid::now_v7();
+        let now = Utc::now();
+        let guard = hub.start_connection(LiveConnection {
+            id,
+            ts: now,
+            client_ip: "192.0.2.10".parse().unwrap(),
+            client_port: 12345,
+            server_ip: None,
+            server_port: None,
+            sni: Some("example.com".to_string()),
+            tls_version: Some("TLSv1.3".to_string()),
+            alpn: Some("h2".to_string()),
+            started_at: now,
+            ended_at: None,
+            bytes_up: 0,
+            bytes_down: 0,
+            close_reason: None,
+        });
+        assert_eq!(hub.active_connection_count(), 1);
+        guard.update(|connection| {
+            connection.server_ip = Some("198.51.100.10".parse().unwrap());
+            connection.server_port = Some(443);
+        });
+        let active = hub.active_connections();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].server_port, Some(443));
+
+        hub.connection_finished(id);
+        assert!(hub.active_connections().is_empty());
+        drop(guard);
+        assert_eq!(hub.active_connection_count(), 0);
     }
 }

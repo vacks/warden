@@ -77,6 +77,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/live/recent", get(live_recent))
         .route("/api/v1/transactions/{id}", get(transaction_detail))
         .route("/api/v1/connections", get(list_connections))
+        .route("/api/v1/connections/active", get(list_active_connections))
         .route("/api/v1/streams", get(list_streams))
         .route("/api/v1/bodies/{id}", get(body_metadata))
         .route("/api/v1/bodies/{id}/content", get(body_content))
@@ -960,6 +961,17 @@ async fn transaction_detail(
         object.insert("body_expired".to_string(), body_expired);
     }
     Ok(Json(value))
+}
+
+async fn list_active_connections(State(state): State<AppState>) -> Json<Value> {
+    let mut items = state.live.active_connections();
+    items.sort_by(|a, b| {
+        b.started_at
+            .cmp(&a.started_at)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    let total = items.len();
+    Json(json!({ "items": items, "total": total }))
 }
 
 async fn list_connections(

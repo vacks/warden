@@ -17,6 +17,7 @@ const { t } = useI18n()
 const ruleNames = useRuleNames()
 const tab = ref<'connections' | 'streams'>('connections')
 const rows = ref<ConnectionRow[]>([])
+const activeRows = ref<ConnectionRow[]>([])
 const streams = ref<StreamRow[]>([])
 const selectedStream = ref<StreamRow | null>(null)
 const matchedStreamRules = computed(() => {
@@ -66,8 +67,33 @@ interface PageSnapshot {
 const history = ref<PageSnapshot[]>([])
 let requestSeq = 0
 
-const activeCount = computed(() => rows.value.filter((row) => !row.ended_at).length)
-const activeStreamCount = computed(() => streams.value.filter((row) => !row.ended_at).length)
+const filteredActiveRows = computed(() => {
+  const filter = appliedFilters.value
+  const host = filter.host.trim().toLowerCase()
+  const clientIp = filter.client_ip.trim()
+  const serverIp = filter.server_ip.trim()
+  const since = filter.since ? new Date(toIso(filter.since)).getTime() : null
+  const until = filter.until ? new Date(toInclusiveIso(filter.until)).getTime() : null
+  return activeRows.value
+    .filter((row) => {
+      if (host && !(row.sni || '').toLowerCase().includes(host)) return false
+      if (clientIp && !row.client_ip.includes(clientIp)) return false
+      if (serverIp && !(row.server_ip || '').includes(serverIp)) return false
+      if (filter.transport === 'tls' && !row.tls_version) return false
+      if (filter.transport === 'tcp' && row.tls_version) return false
+      const started = new Date(row.started_at).getTime()
+      if (since !== null && started < since) return false
+      if (until !== null && started > until) return false
+      return true
+    })
+    .sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime())
+})
+const activeCount = computed(() => filteredActiveRows.value.length)
+const displayConnectionRows = computed(() => {
+  if (page.value !== 1) return rows.value
+  const persisted = new Set(rows.value.map((row) => row.id))
+  return [...filteredActiveRows.value.filter((row) => !persisted.has(row.id)), ...rows.value]
+})
 const listKey = computed(() => [tab.value, page.value, pageCursor.value, pageSize.value, appliedFilters.value.host, appliedFilters.value.client_ip, appliedFilters.value.server_ip, appliedFilters.value.transport, appliedFilters.value.since, appliedFilters.value.until, appliedStreamFilters.value.host, appliedStreamFilters.value.client_ip, appliedStreamFilters.value.server_ip, appliedStreamFilters.value.status, appliedStreamFilters.value.protocol, appliedStreamFilters.value.since, appliedStreamFilters.value.until].join('|'))
 
 function endpoint(ip?: string | null, port?: number | null) {
@@ -180,6 +206,24 @@ async function load(mode: 'first' | 'refresh' | 'next' | 'prev' = 'first') {
   }
 }
 
+async function loadActive() {
+  if (tab.value !== 'connections' || document.hidden) return
+  const previousIds = activeRows.value.map((row) => row.id)
+  try {
+    const response = await api<{ items: ConnectionRow[] }>('/api/v1/connections/active')
+    const items = response.items ?? []
+    activeRows.value = items
+    if (previousIds.length) {
+      const nextIds = new Set(items.map((row) => row.id))
+      if (previousIds.some((id) => !nextIds.has(id)) && page.value === 1) {
+        load('refresh')
+      }
+    }
+  } catch {
+    // Keep the previous snapshot on transient failures; the next poll retries.
+  }
+}
+
 function switchTab(value: 'connections' | 'streams') {
   window.clearTimeout(searchTimer)
   window.clearTimeout(streamTimer)
@@ -192,8 +236,10 @@ function switchTab(value: 'connections' | 'streams') {
   olderCursor.value = null
   newerCursor.value = null
   rows.value = []
+  activeRows.value = []
   streams.value = []
   load('first')
+  if (value === 'connections') loadActive()
 }
 
 let searchTimer: number | undefined
@@ -294,14 +340,18 @@ function changePageSize(value: number) {
 }
 
 let timer: number | undefined
+let activeTimer: number | undefined
 onMounted(() => {
   load('first')
+  loadActive()
   timer = window.setInterval(() => {
     if (page.value === 1) load('refresh')
   }, 20_000)
+  activeTimer = window.setInterval(loadActive, 3_000)
 })
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
+  if (activeTimer) window.clearInterval(activeTimer)
   if (searchTimer) window.clearTimeout(searchTimer)
   if (streamTimer) window.clearTimeout(streamTimer)
   requestSeq += 1
@@ -320,9 +370,9 @@ onBeforeUnmount(() => {
             {{ t('sessions.streamsTab') }}
           </button>
         </div>
-        <span class="pill border border-line bg-surface">
+        <span v-if="tab === 'connections'" class="pill border border-line bg-surface">
           <span class="pulse-dot"></span>
-          {{ tab === 'connections' ? activeCount : activeStreamCount }} {{ t('status.active') }}
+          {{ activeCount }} {{ t('status.active') }}
         </span>
         <button type="button" class="btn btn-ghost btn-sm ml-auto h-8 w-8 p-0" :disabled="loading" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="load('refresh')">
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" :stroke-width="1.8" />
@@ -358,7 +408,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section class="card flex min-h-0 flex-1 flex-col overflow-hidden">
-        <SessionRowsTable mode="connections" :rows="rows" :loading="loading && !rows.length" :reset-key="listKey">
+        <SessionRowsTable mode="connections" :rows="displayConnectionRows" :loading="loading && !displayConnectionRows.length" :reset-key="listKey">
           <template #empty>
             <EmptyState :title="t('sessions.empty')" />
           </template>

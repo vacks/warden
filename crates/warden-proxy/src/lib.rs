@@ -30,7 +30,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 use warden_core::{AppConfig, DeploymentMode, EscapeMode, EscapeState};
-use warden_live::LiveHub;
+use warden_live::{LiveConnection, LiveHub};
 use warden_rules::RuleService;
 use warden_store::{NewConnection, Store};
 use warden_tls::{
@@ -682,6 +682,16 @@ impl ProxyInner {
         let started_at = Utc::now();
         let counters = Counters::new();
         let connection_id = Uuid::now_v7();
+        let _active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         let upgrade = Arc::new(UpgradeTracker::default());
         let ctx = RequestContext {
             client_ip: peer.ip(),
@@ -727,6 +737,10 @@ impl ProxyInner {
                                 ));
                             }
                         }
+                        // The tunnel owns its own live entry once it is
+                        // established; drop the proxy-level entry now so the
+                        // sessions page does not briefly show both.
+                        inner.live.connection_finished(ctx.connection_id);
                         let on_upgrade = hyper::upgrade::on(&mut request);
                         let tunnel_inner = inner.clone();
                         tokio::spawn(async move {
@@ -880,6 +894,16 @@ impl ProxyInner {
         let started_at = Utc::now();
         let counters = Counters::new();
         let connection_id = Uuid::now_v7();
+        let _active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            Some(host.clone()),
+            None,
+            Some(port),
+            None,
+            None,
+        );
         let upgrade = Arc::new(UpgradeTracker::default());
         let ctx = RequestContext {
             client_ip: peer.ip(),
@@ -947,10 +971,21 @@ impl ProxyInner {
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        let connection_id = Uuid::now_v7();
+        let active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            Some(host.to_string()),
+            None,
+            Some(port),
+            None,
+            None,
+        );
         let timeout = Duration::from_secs(self.config.proxy.connect_timeout_secs.max(1));
         let Some(server_ip) = self.resolve_host(host, port, timeout).await else {
             self.record_connection(
-                Uuid::now_v7(),
+                connection_id,
                 started_at,
                 peer,
                 Some(host.to_string()),
@@ -964,6 +999,7 @@ impl ProxyInner {
             );
             return;
         };
+        active.update(|connection| connection.server_ip = Some(server_ip));
         let mut upstream = match tokio::time::timeout(
             timeout,
             connect_tcp(
@@ -976,7 +1012,7 @@ impl ProxyInner {
             Ok(Ok(stream)) => stream,
             _ => {
                 self.record_connection(
-                    Uuid::now_v7(),
+                    connection_id,
                     started_at,
                     peer,
                     Some(host.to_string()),
@@ -997,7 +1033,7 @@ impl ProxyInner {
         }
         let (bytes_up, bytes_down, failed) = relay_copy(client, upstream).await;
         self.record_connection(
-            Uuid::now_v7(),
+            connection_id,
             started_at,
             peer,
             Some(host.to_string()),
@@ -1069,9 +1105,20 @@ impl ProxyInner {
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        let connection_id = Uuid::now_v7();
+        let _active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            Some(sni.to_string()),
+            server_ip,
+            Some(origin_port),
+            hello.tls_version.clone(),
+            alpn_string(hello),
+        );
         let Some(server_ip) = server_ip else {
             self.record_connection(
-                Uuid::now_v7(),
+                connection_id,
                 started_at,
                 peer,
                 Some(sni.to_string()),
@@ -1100,7 +1147,7 @@ impl ProxyInner {
             Ok(Err(error)) => {
                 tracing::debug!(%error, sni, "relay upstream connect failed");
                 self.record_connection(
-                    Uuid::now_v7(),
+                    connection_id,
                     started_at,
                     peer,
                     Some(sni.to_string()),
@@ -1116,7 +1163,7 @@ impl ProxyInner {
             }
             Err(_) => {
                 self.record_connection(
-                    Uuid::now_v7(),
+                    connection_id,
                     started_at,
                     peer,
                     Some(sni.to_string()),
@@ -1135,7 +1182,7 @@ impl ProxyInner {
         if let Err(error) = tokio::io::AsyncWriteExt::write_all(&mut upstream, &prefix).await {
             tracing::debug!(%error, sni, "relay could not replay ClientHello");
             self.record_connection(
-                Uuid::now_v7(),
+                connection_id,
                 started_at,
                 peer,
                 Some(sni.to_string()),
@@ -1154,7 +1201,7 @@ impl ProxyInner {
         let close_reason = if copy_failed { "relay_error" } else { reason };
         let _ = started;
         self.record_connection(
-            Uuid::now_v7(),
+            connection_id,
             started_at,
             peer,
             Some(sni.to_string()),
@@ -1182,6 +1229,17 @@ impl ProxyInner {
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        let connection_id = Uuid::now_v7();
+        let active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            Some(sni.to_string()),
+            server_ip,
+            Some(origin_port),
+            hello.tls_version.clone(),
+            alpn_string(hello),
+        );
         let prefixed = PrefixedStream::new(prefix, stream);
         let acceptor = TlsAcceptor::from(self.tls.server_config());
         let handshake_timeout =
@@ -1197,7 +1255,7 @@ impl ProxyInner {
                     }
                     metrics::counter!("warden_proxy_tls_handshake_failures_total").increment(1);
                     self.record_connection(
-                        Uuid::now_v7(),
+                        connection_id,
                         started_at,
                         peer,
                         Some(sni.to_string()),
@@ -1213,7 +1271,7 @@ impl ProxyInner {
                 }
                 Err(_) => {
                     self.record_connection(
-                        Uuid::now_v7(),
+                        connection_id,
                         started_at,
                         peer,
                         Some(sni.to_string()),
@@ -1240,8 +1298,11 @@ impl ProxyInner {
         };
         let is_h2 = negotiated_alpn.as_deref() == Some("h2");
         let tls_version = negotiated_version.or_else(|| hello.tls_version.clone());
+        active.update(|connection| {
+            connection.tls_version = tls_version.clone();
+            connection.alpn = negotiated_alpn.clone().or_else(|| alpn_string(hello));
+        });
         let counters = Counters::new();
-        let connection_id = Uuid::now_v7();
         let tls_details = json!({
             "sni": sni,
             "client_version": hello.tls_version.clone(),
@@ -1326,6 +1387,16 @@ impl ProxyInner {
         let started_at = Utc::now();
         let counters = Counters::new();
         let connection_id = Uuid::now_v7();
+        let _active = self.track_connection(
+            connection_id,
+            started_at,
+            peer,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         let upgrade = Arc::new(UpgradeTracker::default());
         let ctx = RequestContext {
             client_ip: peer.ip(),
@@ -1384,6 +1455,39 @@ impl ProxyInner {
         );
     }
 
+    /// Registers an open connection in the in-memory live registry. The
+    /// returned guard removes it when the handler exits, so the sessions page
+    /// can list and count active connections without writing to PostgreSQL.
+    #[allow(clippy::too_many_arguments)]
+    fn track_connection(
+        &self,
+        connection_id: Uuid,
+        started_at: DateTime<Utc>,
+        peer: SocketAddr,
+        sni: Option<String>,
+        server_ip: Option<IpAddr>,
+        server_port: Option<u16>,
+        tls_version: Option<String>,
+        alpn: Option<String>,
+    ) -> warden_live::LiveConnectionGuard {
+        self.live.start_connection(LiveConnection {
+            id: connection_id,
+            ts: started_at,
+            client_ip: peer.ip(),
+            client_port: i32::from(peer.port()),
+            server_ip,
+            server_port: server_port.map(i32::from),
+            sni,
+            tls_version,
+            alpn,
+            started_at,
+            ended_at: None,
+            bytes_up: 0,
+            bytes_down: 0,
+            close_reason: None,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn record_connection(
         &self,
@@ -1417,6 +1521,7 @@ impl ProxyInner {
             close_reason: Some(close_reason.to_string()),
         };
         self.capture.try_send(CaptureEvent::Connection(connection));
+        self.live.connection_finished(connection_id);
     }
 }
 

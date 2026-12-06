@@ -31,7 +31,7 @@ const editing = ref<DnsPolicy | null>(null)
 const saving = ref(false)
 const formError = ref('')
 const qtypeOptions = ['A', 'AAAA', 'HTTPS', 'CNAME', 'TXT', 'MX', 'SRV', 'ANY']
-const dnsActions = ['proxy', 'direct', 'block', 'redirect', 'forward']
+const dnsActions = ['proxy', 'direct', 'block', 'block_silent', 'redirect', 'forward']
 
 function dnsActionLabel(action: string) {
   return t(`dns.action.${action}`)

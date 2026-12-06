@@ -359,7 +359,7 @@ v1 不实现。理由与保障：
 
 - `on_demand_proxy`：`direct`；只有显式 proxy 组才返回 Warden VIP。
 - `unified_egress`：`proxy`；所有被审计域名返回 Warden 客户端侧 IP。
-- 两种模式都保留 `direct` / `proxy` / `block` / `redirect` / `forward`；`unified_egress` 下 `direct` 需要网关放行该域名。
+- 两种模式都保留 `direct` / `proxy` / `block` / `block_silent` / `redirect` / `forward`；`unified_egress` 下 `direct` 需要网关放行该域名。
 - 显式规则优先于默认动作，切换模式不会删除显式规则。
 
 ### 7.3 通配符与高级语法

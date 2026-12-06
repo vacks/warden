@@ -2734,7 +2734,7 @@ fn build_policy(request: DnsPolicyRequest) -> Result<warden_store::NewDnsPolicy,
     let action = request.action.trim().to_ascii_lowercase();
     if !matches!(
         action.as_str(),
-        "proxy" | "direct" | "block" | "redirect" | "forward"
+        "proxy" | "direct" | "block" | "block_silent" | "redirect" | "forward"
     ) {
         return Err(ApiError::bad_request("invalid DNS policy action"));
     }

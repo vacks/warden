@@ -32,6 +32,7 @@ enum PolicyAction {
     Proxy,
     Direct,
     Block,
+    BlockSilent,
     Redirect(IpAddr),
     Forward,
 }
@@ -42,6 +43,7 @@ impl PolicyAction {
             Self::Proxy => "proxy",
             Self::Direct => "direct",
             Self::Block => "block",
+            Self::BlockSilent => "block_silent",
             Self::Redirect(_) => "redirect",
             Self::Forward => "forward",
         }
@@ -1115,10 +1117,15 @@ impl DnsInner {
         let mut cache_hit = false;
         let mut action = decision.action_label.clone();
         let mut rcode = ResponseCode::NoError;
+        let mut record_audit = true;
 
         match &decision.action {
             PolicyAction::Block => {
                 rcode = ResponseCode::NXDomain;
+            }
+            PolicyAction::BlockSilent => {
+                rcode = ResponseCode::NXDomain;
+                record_audit = false;
             }
             PolicyAction::Proxy => {
                 if qtype == u16::from(RecordType::A) {
@@ -1242,6 +1249,9 @@ impl DnsInner {
 
         response.metadata.response_code = rcode;
         response.metadata.recursion_available = true;
+        if !record_audit {
+            return (response, None);
+        }
         let answer_values = records_json(&response);
         if !answer_values.is_empty() {
             answers_json = Some(Value::Array(answer_values));
@@ -1452,6 +1462,7 @@ fn compile_policy_parts(
         "proxy" => PolicyAction::Proxy,
         "direct" => PolicyAction::Direct,
         "block" => PolicyAction::Block,
+        "block_silent" => PolicyAction::BlockSilent,
         "forward" => PolicyAction::Forward,
         "redirect" => {
             let value = params
@@ -2096,6 +2107,27 @@ mod tests {
             false
         });
         assert!(matched);
+    }
+
+    #[test]
+    fn block_silent_policy_compiles() {
+        let policy = compile_policy_parts(
+            Uuid::nil(),
+            1,
+            "block_silent",
+            &json!({"domains": ["ads.example.com"]}),
+            &json!({}),
+        )
+        .unwrap();
+        assert_eq!(policy.action.label(), "block_silent");
+        assert!(
+            validate_policy(
+                "block_silent",
+                &json!({"domains": ["example.com"]}),
+                &json!({})
+            )
+            .is_ok()
+        );
     }
 
     #[test]

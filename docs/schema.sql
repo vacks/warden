@@ -109,7 +109,7 @@ CREATE TABLE dns_policies (
     priority        integer NOT NULL DEFAULT 1000,
     match           jsonb NOT NULL,             -- domain pattern, client cidr, qtype, time, group
     action          text NOT NULL
-                    CHECK (action IN ('proxy', 'direct', 'block', 'redirect', 'forward')),
+                    CHECK (action IN ('proxy', 'direct', 'block', 'block_silent', 'redirect', 'forward')),
     params          jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()

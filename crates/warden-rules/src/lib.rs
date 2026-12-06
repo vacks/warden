@@ -250,10 +250,12 @@ impl RuleAction {
 }
 
 fn apply_action(decision: &mut RuleDecision, action: &ActionSpec) {
-    decision.suppress_audit |= !action.audit;
     match action.action {
-        RuleAction::Allow => {}
+        RuleAction::Allow => {
+            decision.suppress_audit |= !action.audit;
+        }
         RuleAction::Rewrite => {
+            decision.suppress_audit |= !action.audit;
             if decision.action.is_none() {
                 decision.action = Some(RuleAction::Rewrite);
             }
@@ -289,6 +291,9 @@ fn apply_action(decision: &mut RuleDecision, action: &ActionSpec) {
         | RuleAction::Redirect
         | RuleAction::Relay
         | RuleAction::Mock => {
+            // The terminal action decides the audit state; an earlier
+            // non-terminal rule must not hide a later block/redirect.
+            decision.suppress_audit = !action.audit;
             decision.action = Some(action.action);
             decision.status = action.status;
             decision.location = action.location.clone();
@@ -985,19 +990,27 @@ impl HostGlob {
 }
 
 fn glob_labels(pattern: &[String], host: &[&str]) -> bool {
-    let Some(first) = pattern.first() else {
-        return host.is_empty();
-    };
-    if first == "**" {
-        if host.is_empty() {
-            return false;
+    // Dynamic programming keeps `**` matching linear in pattern/host length.
+    // The recursive version is exponential with several `**` labels, which a
+    // remote client could otherwise trigger with a long query name.
+    let mut next = vec![false; host.len() + 1];
+    next[host.len()] = true;
+    for label in pattern.iter().rev() {
+        let mut current = vec![false; host.len() + 1];
+        if label == "**" {
+            let mut any = false;
+            for index in (0..=host.len()).rev() {
+                any |= next[index];
+                current[index] = any;
+            }
+        } else {
+            for index in 0..host.len() {
+                current[index] = next[index + 1] && label_glob(label, host[index]);
+            }
         }
-        return (0..=host.len()).any(|take| glob_labels(&pattern[1..], &host[take..]));
+        next = current;
     }
-    let Some(label) = host.first() else {
-        return false;
-    };
-    label_glob(first, label) && glob_labels(&pattern[1..], &host[1..])
+    next[0]
 }
 
 fn label_glob(pattern: &str, value: &str) -> bool {
@@ -1564,7 +1577,11 @@ struct IpGroupExclusion {
 
 impl IpGroupExclusion {
     fn matches(&self, ip: IpAddr) -> bool {
-        !self.nets.iter().any(|net| net.contains(&ip))
+        let normalized = match ip {
+            IpAddr::V6(ip) => ip.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip.into()),
+            ip => ip,
+        };
+        !self.nets.iter().any(|net| net.contains(&normalized))
     }
 }
 
@@ -1885,6 +1902,11 @@ fn text_matchers(value: Option<&Value>) -> anyhow::Result<Vec<TextMatcher>> {
     let mut result = Vec::new();
     match value {
         Some(Value::String(value)) => result.push(TextMatcher::simple(TextOp::Contains, value)),
+        Some(value @ Value::Object(_)) => {
+            if let Some(matcher) = TextMatcher::parse_value(value)? {
+                result.push(matcher);
+            }
+        }
         Some(Value::Array(values)) => {
             for value in values {
                 match value {
@@ -2949,6 +2971,63 @@ mod tests {
             collect_matching(&set, RulePhase::Request, &ctx),
             vec![mixed_id]
         );
+    }
+
+    #[test]
+    fn terminal_action_overrides_earlier_audit_choice() {
+        let mut allow = compile_action("test", &json!({"type": "allow"})).unwrap();
+        allow.audit = false;
+        let mut block = compile_action("test", &json!({"type": "block"})).unwrap();
+        block.audit = true;
+
+        let mut decision = RuleDecision::default();
+        apply_action(&mut decision, &allow);
+        assert!(!decision.audit());
+        apply_action(&mut decision, &block);
+        assert!(decision.audit());
+
+        block.audit = false;
+        let mut decision = RuleDecision::default();
+        apply_action(&mut decision, &block);
+        assert!(!decision.audit());
+    }
+
+    #[test]
+    fn singular_path_object_is_compiled() {
+        let mut singular = rule(
+            "singular-path",
+            json!({
+                "hosts": [{"op": "equals", "value": "api.example.com"}],
+                "path": {"op": "prefix", "value": "/admin"}
+            }),
+            json!({"type": "allow"}),
+        );
+        singular.id = Uuid::now_v7();
+        let singular_id = singular.id;
+        let set = build_rule_set(&[singular], &[]);
+        let request = HeaderMap::new();
+        let response = HeaderMap::new();
+        let matching = context(
+            "api.example.com",
+            "/admin/panel",
+            None,
+            &request,
+            &response,
+            None,
+        );
+        let other = context(
+            "api.example.com",
+            "/public",
+            None,
+            &request,
+            &response,
+            None,
+        );
+        assert_eq!(
+            collect_matching(&set, RulePhase::Request, &matching),
+            vec![singular_id]
+        );
+        assert!(collect_matching(&set, RulePhase::Request, &other).is_empty());
     }
 
     #[test]

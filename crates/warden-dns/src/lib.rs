@@ -88,19 +88,26 @@ impl DomainGlob {
 }
 
 fn glob_labels(pattern: &[String], host: &[&str]) -> bool {
-    let Some(first) = pattern.first() else {
-        return host.is_empty();
-    };
-    if first == "**" {
-        if host.is_empty() {
-            return false;
+    // Dynamic programming keeps `**` matching linear in pattern/host length.
+    // The recursive version is exponential with several `**` labels.
+    let mut next = vec![false; host.len() + 1];
+    next[host.len()] = true;
+    for label in pattern.iter().rev() {
+        let mut current = vec![false; host.len() + 1];
+        if label == "**" {
+            let mut any = false;
+            for index in (0..=host.len()).rev() {
+                any |= next[index];
+                current[index] = any;
+            }
+        } else {
+            for index in 0..host.len() {
+                current[index] = next[index + 1] && label_glob(label, host[index]);
+            }
         }
-        return (0..=host.len()).any(|take| glob_labels(&pattern[1..], &host[take..]));
+        next = current;
     }
-    let Some(label) = host.first() else {
-        return false;
-    };
-    label_glob(first, label) && glob_labels(&pattern[1..], &host[1..])
+    next[0]
 }
 
 fn label_glob(pattern: &str, value: &str) -> bool {
@@ -1312,7 +1319,18 @@ async fn run_udp(inner: Arc<DnsInner>, socket: UdpSocket) {
                         return;
                     };
                     let max_payload = request.max_payload();
-                    let (mut response, audit) = inner.handle_query(&request, peer.ip()).await;
+                    let (mut response, audit) = match tokio::time::timeout(
+                        Duration::from_secs(12),
+                        inner.handle_query(&request, peer.ip()),
+                    )
+                    .await
+                    {
+                        Ok(result) => result,
+                        Err(_) => {
+                            metrics::counter!("warden_dns_query_timeout_total").increment(1);
+                            (error_response(&request, ResponseCode::ServFail), None)
+                        }
+                    };
                     if let Some(audit) = audit {
                         inner.audit(audit);
                     }
@@ -1339,6 +1357,7 @@ async fn run_udp(inner: Arc<DnsInner>, socket: UdpSocket) {
 }
 
 async fn run_tcp(inner: Arc<DnsInner>, listener: TcpListener) {
+    let connections = Arc::new(Semaphore::new(512));
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
@@ -1346,9 +1365,16 @@ async fn run_tcp(inner: Arc<DnsInner>, listener: TcpListener) {
                     metrics::counter!("warden_dns_client_denied_total").increment(1);
                     continue;
                 }
+                let Ok(permit) = connections.clone().try_acquire_owned() else {
+                    metrics::counter!("warden_dns_tcp_rejected_total").increment(1);
+                    continue;
+                };
                 let _ = stream.set_nodelay(true);
                 let inner = inner.clone();
-                tokio::spawn(async move { handle_tcp_connection(inner, stream, peer).await });
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    handle_tcp_connection(inner, stream, peer).await
+                });
             }
             Err(error) => {
                 tracing::warn!(%error, "DNS TCP accept failed");
@@ -1386,7 +1412,18 @@ async fn handle_tcp_connection(inner: Arc<DnsInner>, mut stream: TcpStream, peer
             metrics::counter!("warden_dns_tcp_rejected_total").increment(1);
             return;
         };
-        let (response, audit) = inner.handle_query(&request, peer.ip()).await;
+        let (response, audit) = match tokio::time::timeout(
+            Duration::from_secs(12),
+            inner.handle_query(&request, peer.ip()),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                metrics::counter!("warden_dns_query_timeout_total").increment(1);
+                (error_response(&request, ResponseCode::ServFail), None)
+            }
+        };
         if let Some(audit) = audit {
             inner.audit(audit);
         }

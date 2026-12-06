@@ -298,7 +298,7 @@ async function save() {
       name: form.value.name.trim(),
       enabled: form.value.enabled,
       audit: form.value.audit,
-      priority: Number(form.value.priority) || 1000,
+      priority: Number.isFinite(Number(form.value.priority)) ? Number(form.value.priority) : 1000,
       action: form.value.action,
       match,
       params,
@@ -329,6 +329,7 @@ async function togglePolicy(row: DnsPolicy) {
       body: JSON.stringify({
         name: row.name,
         enabled: !row.enabled,
+        audit: row.audit !== false,
         priority: row.priority,
         action: row.action,
         match: row.match,

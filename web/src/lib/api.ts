@@ -327,11 +327,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'same-origin',
   })
-  const publicAuthPath =
+  const skipUnauthorizedLogout =
     path === '/api/v1/auth/login' ||
     path === '/api/v1/auth/logout' ||
-    path === '/api/v1/auth/me'
-  if (response.status === 401 && !publicAuthPath) {
+    path === '/api/v1/auth/me' ||
+    path === '/api/v1/auth/password'
+  if (response.status === 401 && !skipUnauthorizedLogout) {
     user.value = null
     authChecked.value = true
     unauthorizedHandler?.()

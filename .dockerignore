@@ -10,4 +10,5 @@ docs
 .env
 .env.*
 temp
+data
 tests/e2e/results

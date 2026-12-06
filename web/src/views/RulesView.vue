@@ -952,7 +952,7 @@ async function saveRule() {
     const body = {
       name: form.value.name.trim(),
       enabled: form.value.enabled,
-      priority: Number(form.value.priority) || 1000,
+      priority: Number.isFinite(Number(form.value.priority)) ? Number(form.value.priority) : 1000,
       phase: form.value.phase,
       stop: form.value.stop,
       audit: form.value.audit,

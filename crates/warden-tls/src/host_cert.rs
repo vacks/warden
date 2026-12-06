@@ -43,6 +43,7 @@ pub struct HostCertEntry {
     pub name: String,
     pub chain: Vec<CertificateDer<'static>>,
     pub key_der: Vec<u8>,
+    pub not_before: DateTime<Utc>,
     pub not_after: DateTime<Utc>,
     pub client_facing: Option<Arc<CertifiedKey>>,
 }
@@ -110,7 +111,10 @@ impl HostCertRegistry {
         entries
             .iter()
             .filter(|entry| {
-                entry.usage == usage && entry.not_after > now && host_matches(&entry.pattern, host)
+                entry.usage == usage
+                    && entry.not_before <= now
+                    && entry.not_after > now
+                    && host_matches(&entry.pattern, host)
             })
             .max_by_key(|entry| pattern_specificity(&entry.pattern))
             .cloned()
@@ -188,6 +192,9 @@ pub fn build_host_cert_entry(
         None
     };
 
+    let not_before = DateTime::<Utc>::from_timestamp(cert.validity().not_before.timestamp(), 0)
+        .unwrap_or_else(Utc::now);
+
     Ok(HostCertEntry {
         id,
         pattern: pattern.to_string(),
@@ -195,6 +202,7 @@ pub fn build_host_cert_entry(
         name: name.to_string(),
         chain,
         key_der,
+        not_before,
         not_after,
         client_facing,
     })

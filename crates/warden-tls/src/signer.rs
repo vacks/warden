@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration as StdDuration;
 
@@ -31,6 +32,7 @@ pub enum LeafKeyAlgorithm {
 
 pub struct CaSigner {
     ca_cert: Certificate,
+    ca_der: CertificateDer<'static>,
     ca_key: KeyPair,
     chain: Vec<CertificateDer<'static>>,
     ca_not_after: OffsetDateTime,
@@ -47,6 +49,10 @@ impl CaSigner {
         let params = CertificateParams::from_ca_cert_pem(ca_cert_pem)
             .context("failed to parse CA certificate")?;
         let ca_not_after = params.not_after;
+        let ca_der = parse_certificates(ca_cert_pem)?
+            .into_iter()
+            .next()
+            .context("CA certificate PEM contains no certificate")?;
         let ca_key = KeyPair::from_pem(ca_key_pem).context("failed to parse CA private key")?;
         let ca_cert = params
             .self_signed(&ca_key)
@@ -58,10 +64,11 @@ impl CaSigner {
 
         Ok(Self {
             ca_cert,
+            ca_der,
             ca_key,
             chain,
             ca_not_after,
-            leaf_validity_days: leaf_validity_days.max(1),
+            leaf_validity_days: leaf_validity_days.clamp(1, 36_500),
         })
     }
 
@@ -113,9 +120,10 @@ impl CaSigner {
 
         let mut chain = Vec::with_capacity(2 + self.chain.len());
         chain.push(CertificateDer::from(cert.der().to_vec()));
-        // The signing CA itself must be present for an intermediate CA. For a
-        // root this is harmless and makes the served chain self-contained.
-        chain.push(CertificateDer::from(self.ca_cert.der().to_vec()));
+        // The signing CA itself must be present for an intermediate CA. Serve
+        // the original certificate, not the rcgen-rebuilt signing object, so
+        // an uploaded intermediate still chains to its root.
+        chain.push(self.ca_der.clone());
         chain.extend(self.chain.iter().cloned());
 
         let key_der = PrivatePkcs8KeyDer::from(leaf_key.serialize_der());
@@ -180,6 +188,7 @@ pub struct LeafResolver {
     host_certs: Arc<HostCertRegistry>,
     issue_lock: std::sync::Mutex<()>,
     rsa_pool: Arc<std::sync::Mutex<Vec<KeyPair>>>,
+    rsa_refill_running: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for LeafResolver {
@@ -203,6 +212,7 @@ impl LeafResolver {
             host_certs,
             issue_lock: std::sync::Mutex::new(()),
             rsa_pool: Arc::new(std::sync::Mutex::new(Vec::new())),
+            rsa_refill_running: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -230,7 +240,11 @@ impl LeafResolver {
         {
             return;
         }
+        if self.rsa_refill_running.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let pool = self.rsa_pool.clone();
+        let running = self.rsa_refill_running.clone();
         std::thread::spawn(move || {
             for _ in 0..4 {
                 if let Ok(key) = generate_rsa_key(2048) {
@@ -239,6 +253,7 @@ impl LeafResolver {
                     }
                 }
             }
+            running.store(false, Ordering::Release);
         });
     }
 }

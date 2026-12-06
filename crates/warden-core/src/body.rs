@@ -11,16 +11,44 @@ pub struct DecodedBody {
 /// Decodes a gzip, deflate, or brotli body up to `limit` bytes. Unknown or
 /// unsupported encodings return `None`.
 pub fn decode_body(data: &[u8], encoding: &str, limit: usize) -> Option<DecodedBody> {
-    let encoding = encoding.split(',').next_back()?.trim().to_ascii_lowercase();
-    match encoding.as_str() {
-        "gzip" | "x-gzip" => {
-            read_limited(flate2::read::GzDecoder::new(Cursor::new(data)), limit).ok()
-        }
-        "br" => read_limited(brotli::Decompressor::new(Cursor::new(data), 8192), limit).ok(),
-        "deflate" => read_limited(flate2::read::ZlibDecoder::new(Cursor::new(data)), limit).ok(),
-        "identity" | "" => read_limited(Cursor::new(data), limit).ok(),
-        _ => None,
+    let layers: Vec<&str> = encoding
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .collect();
+    if layers.is_empty() {
+        return read_limited(Cursor::new(data), limit).ok();
     }
+    let mut current = data.to_vec();
+    // Content-Encoding lists layers in application order; decode in reverse.
+    for encoding in layers.into_iter().rev() {
+        let decoded = match encoding.to_ascii_lowercase().as_str() {
+            "gzip" | "x-gzip" => {
+                read_limited(flate2::read::GzDecoder::new(Cursor::new(&current)), limit).ok()?
+            }
+            "br" => read_limited(
+                brotli::Decompressor::new(Cursor::new(&current), 8192),
+                limit,
+            )
+            .ok()?,
+            "deflate" => {
+                read_limited(flate2::read::ZlibDecoder::new(Cursor::new(&current)), limit).ok()?
+            }
+            "identity" => read_limited(Cursor::new(&current), limit).ok()?,
+            _ => return None,
+        };
+        current = decoded.bytes;
+        if decoded.truncated {
+            return Some(DecodedBody {
+                bytes: current,
+                truncated: true,
+            });
+        }
+    }
+    Some(DecodedBody {
+        bytes: current,
+        truncated: false,
+    })
 }
 
 /// Decodes a body and returns its bytes only when the whole decoded stream fit

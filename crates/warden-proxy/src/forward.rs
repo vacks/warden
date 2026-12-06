@@ -2308,6 +2308,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn connection_audit_tracks_suppressed_and_mixed_transactions() {
+        let audit = ConnectionAudit::new(true);
+        assert!(audit.should_record());
+        audit.record_suppressed();
+        assert!(!audit.should_record());
+        audit.record_audited();
+        assert!(audit.should_record());
+
+        let disabled = ConnectionAudit::new(false);
+        disabled.record_audited();
+        assert!(!disabled.should_record());
+    }
+
+    #[test]
     fn counts_complete_grpc_frames() {
         let mut message = vec![0u8, 0, 0, 0, 3, b'a', b'b', b'c'];
         message.extend_from_slice(&[0, 0, 0, 0, 1, b'd']);

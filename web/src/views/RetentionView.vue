@@ -21,6 +21,7 @@ interface RetentionStats {
     bytes: number
     disk_bytes: number
     streams: number
+    messages: number
   }
   dns: { rows: number; bytes: number }
   audit: { rows: number; bytes: number }
@@ -131,6 +132,7 @@ const statCards = computed(() => {
       detail: t('retention.stats.bodyDetail', {
         rows: formatNumber(s.body.rows),
         streams: formatNumber(s.body.streams),
+        messages: formatNumber(s.body.messages),
       }),
       days: form.value.body_days,
       extra: t('retention.stats.dbShort', { size: formatBytes(s.body.bytes) }),

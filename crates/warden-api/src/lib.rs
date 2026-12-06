@@ -1606,6 +1606,7 @@ async fn retention_stats(State(state): State<AppState>) -> Result<Json<Value>, A
         "body": {
             "rows": stats.bodies,
             "streams": stats.streams,
+            "messages": stats.stream_messages,
             "bytes": stats.body_bytes,
             "disk_bytes": body_disk,
         },

@@ -21,6 +21,7 @@ pub struct RetentionStats {
     pub transaction_details: i64,
     pub bodies: i64,
     pub streams: i64,
+    pub stream_messages: i64,
     pub dns_queries: i64,
     pub audit_log: i64,
     pub metadata_bytes: i64,
@@ -210,6 +211,7 @@ impl Store {
                 'transaction_details'::regclass,
                 'bodies'::regclass,
                 'streams'::regclass,
+                'stream_messages'::regclass,
                 'dns_queries'::regclass,
                 'audit_log'::regclass
              )
@@ -229,6 +231,7 @@ impl Store {
         let (transaction_details, details_bytes) = lookup("transaction_details");
         let (bodies, bodies_bytes) = lookup("bodies");
         let (streams, streams_bytes) = lookup("streams");
+        let (stream_messages, stream_messages_bytes) = lookup("stream_messages");
         let (dns_queries, dns_bytes) = lookup("dns_queries");
         let (audit_log, audit_bytes) = lookup("audit_log");
         let database_bytes: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
@@ -241,10 +244,11 @@ impl Store {
             transaction_details,
             bodies,
             streams,
+            stream_messages,
             dns_queries,
             audit_log,
             metadata_bytes: transactions_bytes + connections_bytes + details_bytes,
-            body_bytes: bodies_bytes + streams_bytes,
+            body_bytes: bodies_bytes + streams_bytes + stream_messages_bytes,
             dns_bytes,
             audit_bytes,
             database_bytes,

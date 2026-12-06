@@ -421,6 +421,7 @@ impl ProxyInner {
             .await;
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_tls_stream<S>(
         &self,
         stream: S,

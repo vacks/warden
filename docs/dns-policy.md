@@ -46,7 +46,7 @@ suffix:.doubleclick.net
 regex:^ads\.
 ```
 
-动作：`proxy` / `direct` / `block` / `block_silent` / `redirect`；`redirect` 需要在 `params.ip` 指定目标 IP。匹配按 exact/wildcard/global 索引并按 priority 合并，不逐条线性扫描。
+动作：`proxy` / `direct` / `block` / `redirect`；`redirect` 需要在 `params.ip` 指定目标 IP。匹配按 exact/wildcard/global 索引并按 priority 合并，不逐条线性扫描。
 
 > 下文第 1 节起的 YAML 结构、`forward` 上游组、block 模式、时间条件等是早期设计草案，尚未全部实现；当前以本节和 UI 为准。
 
@@ -71,7 +71,7 @@ Warden DNS 同时承担两件事：
 | `on_demand_proxy` | `direct` | 只有显式 proxy 组才返回 Warden IP |
 | `unified_egress` | `proxy` | 所有被审计域名返回 Warden 客户端侧 IP |
 
-- 两种模式都保留 `direct` / `proxy` / `block` / `block_silent` / `redirect` / `forward` 动作。
+- 两种模式都保留 `direct` / `proxy` / `block` / `redirect` / `forward` 动作。
 - `unified_egress` 下仍支持指定域名/组返回真实 IP（`direct`），但该域名必须由网关放行，否则客户端直连会被拒绝。
 - 切换模式只改变默认动作，**不删除显式规则**。
 - 支持在 UI/配置中随时切换，保留之前的功能。
@@ -144,7 +144,7 @@ dns:
 | `proxy_ttl` | proxy 应答 TTL，默认 30s |
 | `policies[].priority` | 越小越先；最长后缀优先 |
 | `match` | 域名、客户端 CIDR、qtype、时间、对象组 |
-| `action` | `proxy` / `direct` / `block` / `block_silent` / `redirect` / `forward` |
+| `action` | `proxy` / `direct` / `block` / `redirect` / `forward` |
 | `params` | 动作参数 |
 
 ---
@@ -187,12 +187,6 @@ dns:
 - 直接返回 NXDOMAIN，不向上游查询。
 - 客户端无法解析该域名，也就无法建立连接；DNS 审计记录为 `block`。
 - 适用于广告、恶意域名或明确禁止访问的域名。
-
-### `block_silent`（静默拦截）
-
-- 与 `block` 一样直接返回 NXDOMAIN，不向上游查询。
-- 不写入 `dns_queries` 审计记录，DNS 审计页看不到这类查询。
-- 适用于不希望留下查询记录的拦截场景；其余策略和审计行为不变。
 
 ### `redirect`（重定向解析）
 

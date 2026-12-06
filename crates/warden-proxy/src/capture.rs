@@ -473,19 +473,21 @@ async fn apply_pending_counts(
             pending.remove(&transaction_id);
             continue;
         }
-        match store
-            .update_stream_messages_up(transaction_id, messages_up)
-            .await
+        match tokio::time::timeout(
+            AUDIT_DB_TIMEOUT,
+            store.update_stream_messages_up(transaction_id, messages_up),
+        )
+        .await
         {
-            Ok(rows) if rows > 0 => {
+            Ok(Ok(rows)) if rows > 0 => {
                 pending.remove(&transaction_id);
             }
-            Ok(_) => {
+            Ok(Ok(_)) => {
                 if let Some(entry) = pending.get_mut(&transaction_id) {
                     entry.2 = entry.2.saturating_add(1);
                 }
             }
-            Err(_) => {
+            Ok(Err(_)) | Err(_) => {
                 *degraded = true;
             }
         }

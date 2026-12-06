@@ -28,6 +28,7 @@ pub struct CountingBody<B> {
     trailers: Option<Arc<Mutex<Option<serde_json::Value>>>>,
     idle_timeout: Option<Duration>,
     idle_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+    last_poll: Option<tokio::time::Instant>,
     completed: bool,
 }
 
@@ -47,6 +48,7 @@ impl<B> CountingBody<B> {
             trailers: None,
             idle_timeout: None,
             idle_sleep: None,
+            last_poll: None,
             completed: false,
         }
     }
@@ -91,8 +93,20 @@ where
     ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
         let this = self.get_mut();
         if let Some(timeout) = this.idle_timeout {
+            let now = tokio::time::Instant::now();
+            let since_last = this
+                .last_poll
+                .replace(now)
+                .map(|last| now.duration_since(last));
             if this.idle_sleep.is_none() {
                 this.idle_sleep = Some(Box::pin(tokio::time::sleep(timeout)));
+            }
+            if since_last.is_some_and(|gap| gap >= timeout)
+                && let Some(sleep) = this.idle_sleep.as_mut()
+            {
+                // A long gap between polls is client backpressure, not an
+                // idle upstream; start a fresh window instead of failing it.
+                sleep.as_mut().reset(now + timeout);
             }
             if let Some(sleep) = this.idle_sleep.as_mut() {
                 if sleep.as_mut().poll(cx).is_ready() {

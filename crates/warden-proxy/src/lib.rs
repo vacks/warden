@@ -417,7 +417,7 @@ async fn accept_socks(inner: Arc<ProxyInner>, listener: TcpListener) {
 impl ProxyInner {
     async fn handle_tls(&self, stream: TcpStream, peer: SocketAddr) {
         let reset_fd = Some(stream.as_raw_fd());
-        self.handle_tls_stream(stream, Vec::new(), peer, 443, None, reset_fd)
+        self.handle_tls_stream(stream, Vec::new(), peer, 443, true, None, reset_fd)
             .await;
     }
 
@@ -427,6 +427,7 @@ impl ProxyInner {
         initial: Vec<u8>,
         peer: SocketAddr,
         origin_port: u16,
+        audit: bool,
         fallback: Option<(String, u16)>,
         reset_fd: Option<RawFd>,
     ) where
@@ -434,6 +435,7 @@ impl ProxyInner {
     {
         let started_at = Utc::now();
         let started = Instant::now();
+        let mut connection_audit = audit;
         metrics::counter!("warden_proxy_tls_accepted_total").increment(1);
 
         let handshake_timeout =
@@ -458,35 +460,39 @@ impl ProxyInner {
                     ReadClientHelloError::Closed => "client_closed",
                     ReadClientHelloError::Io(_) => "read_error",
                 };
-                self.record_connection(
-                    Uuid::now_v7(),
-                    started_at,
-                    peer,
-                    None,
-                    None,
-                    Some(origin_port),
-                    None,
-                    None,
-                    0,
-                    0,
-                    reason,
-                );
+                if connection_audit {
+                    self.record_connection(
+                        Uuid::now_v7(),
+                        started_at,
+                        peer,
+                        None,
+                        None,
+                        Some(origin_port),
+                        None,
+                        None,
+                        0,
+                        0,
+                        reason,
+                    );
+                }
                 return;
             }
             Err(_) => {
-                self.record_connection(
-                    Uuid::now_v7(),
-                    started_at,
-                    peer,
-                    None,
-                    None,
-                    Some(origin_port),
-                    None,
-                    None,
-                    0,
-                    0,
-                    "hello_timeout",
-                );
+                if connection_audit {
+                    self.record_connection(
+                        Uuid::now_v7(),
+                        started_at,
+                        peer,
+                        None,
+                        None,
+                        Some(origin_port),
+                        None,
+                        None,
+                        0,
+                        0,
+                        "hello_timeout",
+                    );
+                }
                 return;
             }
         };
@@ -500,32 +506,33 @@ impl ProxyInner {
                     started_at,
                     &host,
                     port,
-                    true,
+                    connection_audit,
                     "relay_no_sni",
                 )
                 .await;
                 return;
             }
-            self.record_connection(
-                Uuid::now_v7(),
-                started_at,
-                peer,
-                None,
-                None,
-                Some(origin_port),
-                hello.tls_version.clone(),
-                alpn_string(&hello),
-                0,
-                0,
-                "no_sni",
-            );
+            if connection_audit {
+                self.record_connection(
+                    Uuid::now_v7(),
+                    started_at,
+                    peer,
+                    None,
+                    None,
+                    Some(origin_port),
+                    hello.tls_version.clone(),
+                    alpn_string(&hello),
+                    0,
+                    0,
+                    "no_sni",
+                );
+            }
             return;
         };
 
-        let mut connection_audit = true;
         if self.escape.current() == EscapeMode::Normal {
             let decision = self.rules.connect(&sni, peer.ip(), origin_port);
-            connection_audit = decision.audit();
+            connection_audit = connection_audit && decision.audit();
             match decision.action() {
                 warden_rules::RuleAction::Reset => {
                     metrics::counter!("warden_proxy_rule_reset_total").increment(1);
@@ -605,19 +612,21 @@ impl ProxyInner {
 
         if self.config.proxy.block_ech && matches!(mode, InterceptMode::Relay("relay_ech")) {
             metrics::counter!("warden_proxy_ech_blocked_total").increment(1);
-            self.record_connection(
-                Uuid::now_v7(),
-                started_at,
-                peer,
-                Some(sni.to_string()),
-                server_ip,
-                Some(origin_port),
-                hello.tls_version.clone(),
-                alpn_string(&hello),
-                0,
-                0,
-                "ech_blocked",
-            );
+            if connection_audit {
+                self.record_connection(
+                    Uuid::now_v7(),
+                    started_at,
+                    peer,
+                    Some(sni.to_string()),
+                    server_ip,
+                    Some(origin_port),
+                    hello.tls_version.clone(),
+                    alpn_string(&hello),
+                    0,
+                    0,
+                    "ech_blocked",
+                );
+            }
             return;
         }
 
@@ -680,8 +689,16 @@ impl ProxyInner {
         }
 
         if first[0] == 0x16 {
-            self.handle_tls_stream(stream, first.to_vec(), peer, port, Some((host, port)), None)
-                .await;
+            self.handle_tls_stream(
+                stream,
+                first.to_vec(),
+                peer,
+                port,
+                audit,
+                Some((host, port)),
+                None,
+            )
+            .await;
         } else {
             self.relay_raw(
                 stream,
@@ -888,8 +905,10 @@ impl ProxyInner {
             Err(_) => return,
         };
 
+        let mut socks_audit = true;
         if self.escape.current() == EscapeMode::Normal {
             let decision = self.rules.connect(&host, peer.ip(), port);
+            socks_audit = decision.audit();
             if matches!(
                 decision.action(),
                 warden_rules::RuleAction::Block | warden_rules::RuleAction::Reset
@@ -916,6 +935,7 @@ impl ProxyInner {
                 Vec::new(),
                 peer,
                 port,
+                socks_audit,
                 Some((host.clone(), port)),
                 reset_fd,
             )

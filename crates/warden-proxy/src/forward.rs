@@ -481,6 +481,7 @@ impl Forwarder {
             .as_deref()
             .map(|sni| normalize_sni(sni) != normalize_sni(&host))
             .unwrap_or(false);
+        let port_mismatch = ctx.scheme == "https" && port != ctx.default_port;
         let mut tls = ctx.tls.clone().unwrap_or(Value::Null);
         if let Some(object) = tls.as_object_mut() {
             object.insert("host_mismatch".to_string(), json!(host_mismatch));
@@ -516,9 +517,9 @@ impl Forwarder {
         publish_live(&meta, LiveState::Received, None, 0, 0, None, None);
 
         // The connect-phase rule already ran on the TLS SNI. If the request
-        // Host/:authority differs, re-check it so a client cannot use an
-        // allowed SNI to reach a blocked Host or port.
-        if ctx.scheme == "https" && host_mismatch {
+        // Host/:authority differs (including the port), re-check it so a
+        // client cannot use an allowed SNI to reach a blocked Host or port.
+        if ctx.scheme == "https" && (host_mismatch || port_mismatch) {
             let decision = self.rules.connect(&meta.host, ctx.client_ip, port);
             if !decision.audit() {
                 meta.audit.store(false, Ordering::Relaxed);
@@ -1957,10 +1958,14 @@ async fn collect_limited_body(
 ) -> Result<bytes::Bytes, ()> {
     let mut output = Vec::new();
     loop {
-        let Some(frame) = tokio::time::timeout(idle_timeout, body.frame())
-            .await
-            .map_err(|_| ())?
-        else {
+        let frame = if idle_timeout.is_zero() {
+            body.frame().await
+        } else {
+            tokio::time::timeout(idle_timeout, body.frame())
+                .await
+                .map_err(|_| ())?
+        };
+        let Some(frame) = frame else {
             break;
         };
         let Ok(frame) = frame else {

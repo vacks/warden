@@ -870,6 +870,7 @@ mod tests {
             bytes_up: 1,
             bytes_down: 2,
             close_reason: Some("done".to_string()),
+            error_detail: None,
         };
         let transaction = NewTransaction {
             ts: Utc::now(),

@@ -39,6 +39,8 @@ pub struct NewConnection {
     pub bytes_up: i64,
     pub bytes_down: i64,
     pub close_reason: Option<String>,
+    #[serde(default)]
+    pub error_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,7 +128,8 @@ impl Store {
             let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
                 "INSERT INTO connections (
                     ts, id, client_ip, client_port, server_ip, server_port, sni,
-                    tls_version, alpn, started_at, ended_at, bytes_up, bytes_down, close_reason
+                    tls_version, alpn, started_at, ended_at, bytes_up, bytes_down, close_reason,
+                    error_detail
                  ) ",
             );
             qb.push_values(&batch.connections, |mut b, c| {
@@ -143,7 +146,8 @@ impl Store {
                     .push_bind(c.ended_at)
                     .push_bind(c.bytes_up)
                     .push_bind(c.bytes_down)
-                    .push_bind(c.close_reason.clone());
+                    .push_bind(c.close_reason.clone())
+                    .push_bind(c.error_detail.clone());
             });
             if idempotent {
                 qb.push(" ON CONFLICT DO NOTHING");
@@ -263,7 +267,7 @@ impl Store {
             for row in &batch.connections {
                 writeln!(
                     data,
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     crate::copy::timestamp(row.ts),
                     row.id,
                     row.client_ip,
@@ -278,13 +282,15 @@ impl Store {
                     row.bytes_up,
                     row.bytes_down,
                     crate::copy::opt_string(row.close_reason.as_ref()),
+                    crate::copy::opt_string(row.error_detail.as_ref()),
                 )?;
             }
             copy_rows(
                 &mut tx,
                 "COPY connections (
                     ts, id, client_ip, client_port, server_ip, server_port, sni,
-                    tls_version, alpn, started_at, ended_at, bytes_up, bytes_down, close_reason
+                    tls_version, alpn, started_at, ended_at, bytes_up, bytes_down, close_reason,
+                    error_detail
                  ) FROM STDIN WITH (FORMAT text, NULL '\\N')",
                 &data,
             )

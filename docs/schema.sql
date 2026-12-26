@@ -154,6 +154,7 @@ CREATE TABLE connections (
     bytes_up        bigint NOT NULL DEFAULT 0,
     bytes_down      bigint NOT NULL DEFAULT 0,
     close_reason    text,
+    error_detail    text,
     PRIMARY KEY (ts, id)
 ) PARTITION BY RANGE (ts);
 

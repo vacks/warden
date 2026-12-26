@@ -1439,19 +1439,19 @@ impl ProxyInner {
                 .await
         };
 
-        let close_reason = if result.is_ok() {
-            "mitm_closed"
-        } else {
-            "mitm_error"
+        let (close_reason, error_detail) = match &result {
+            Ok(()) => ("mitm_closed", None),
+            Err(error) => {
+                let (reason, detail) = classify_mitm_error(error);
+                tracing::debug!(%error, sni, reason, detail = %detail, "MITM connection ended");
+                (reason, Some(detail))
+            }
         };
-        if let Err(error) = result {
-            tracing::debug!(%error, sni, "MITM connection ended");
-        }
         upgrade.wait().await;
         let bytes_up = counters.up.load(Ordering::Relaxed);
         let bytes_down = counters.down.load(Ordering::Relaxed);
         if connection_audit.should_record() {
-            self.record_connection(
+            self.record_connection_with_detail(
                 connection_id,
                 started_at,
                 peer,
@@ -1463,6 +1463,7 @@ impl ProxyInner {
                 bytes_up,
                 bytes_down,
                 close_reason,
+                error_detail,
             );
         }
     }
@@ -1591,6 +1592,38 @@ impl ProxyInner {
         bytes_down: u64,
         close_reason: &str,
     ) {
+        self.record_connection_with_detail(
+            connection_id,
+            started_at,
+            peer,
+            sni,
+            server_ip,
+            server_port,
+            tls_version,
+            alpn,
+            bytes_up,
+            bytes_down,
+            close_reason,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_connection_with_detail(
+        &self,
+        connection_id: Uuid,
+        started_at: DateTime<Utc>,
+        peer: SocketAddr,
+        sni: Option<String>,
+        server_ip: Option<IpAddr>,
+        server_port: Option<u16>,
+        tls_version: Option<String>,
+        alpn: Option<String>,
+        bytes_up: u64,
+        bytes_down: u64,
+        close_reason: &str,
+        error_detail: Option<String>,
+    ) {
         let ended_at = Utc::now();
         let connection = NewConnection {
             ts: started_at,
@@ -1607,10 +1640,76 @@ impl ProxyInner {
             bytes_up: clamp_i64(bytes_up),
             bytes_down: clamp_i64(bytes_down),
             close_reason: Some(close_reason.to_string()),
+            error_detail,
         };
-        self.capture.try_send(CaptureEvent::Connection(connection));
+        self.capture
+            .try_send(CaptureEvent::Connection(Box::new(connection)));
         self.live.connection_finished(connection_id);
     }
+}
+
+fn classify_mitm_error(error: &hyper::Error) -> (&'static str, String) {
+    let detail = error_chain(error);
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("response body idle timeout") {
+        return ("mitm_response_timeout", detail);
+    }
+    if error.is_timeout() {
+        return ("mitm_header_timeout", detail);
+    }
+    if error.is_parse() {
+        return ("mitm_protocol_error", detail);
+    }
+    if error.is_incomplete_message() || error.is_closed() || error.is_canceled() {
+        return ("mitm_client_closed", detail);
+    }
+    if error.is_user() {
+        return ("mitm_body_error", detail);
+    }
+    if error.is_shutdown() {
+        return ("mitm_client_closed", detail);
+    }
+    if let Some(kind) = error_io_kind(error) {
+        match kind {
+            std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe => return ("mitm_client_reset", detail),
+            std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::NotConnected
+            | std::io::ErrorKind::TimedOut => return ("mitm_client_closed", detail),
+            _ => {}
+        }
+    }
+    ("mitm_error", detail)
+}
+
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        let text = err.to_string();
+        if !text.is_empty() && !parts.iter().any(|part| part == &text) {
+            parts.push(text);
+        }
+        current = err.source();
+    }
+    let joined = parts.join(": ");
+    let mut capped: String = joined.chars().take(512).collect();
+    if joined.chars().count() > 512 {
+        capped.push('…');
+    }
+    capped
+}
+
+fn error_io_kind(error: &(dyn std::error::Error + 'static)) -> Option<std::io::ErrorKind> {
+    let mut current = error.source();
+    while let Some(err) = current {
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            return Some(io.kind());
+        }
+        current = err.source();
+    }
+    None
 }
 
 fn alpn_string(hello: &ClientHelloInfo) -> Option<String> {

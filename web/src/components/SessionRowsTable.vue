@@ -33,7 +33,9 @@ const closeReasonKeys = new Set([
   'relay_no_sni', 'no_sni', 'rule_reset', 'rule_blocked', 'rule_relay', 'connect_relay',
   'http_proxy_closed', 'socks_http_closed', 'relay_dns_failed', 'relay_connect_failed',
   'relay_connect_timeout', 'relay_replay_failed', 'tls_handshake_failed', 'tls_handshake_timeout',
-  'mitm_closed', 'mitm_error', 'http_closed', 'http_error', 'relay_error', 'relay_escape_relay',
+  'mitm_closed', 'mitm_header_timeout', 'mitm_client_closed', 'mitm_client_reset',
+  'mitm_response_timeout', 'mitm_body_error', 'mitm_protocol_error', 'mitm_error',
+  'http_closed', 'http_error', 'relay_error', 'relay_escape_relay',
   'relay_escape_direct', 'relay_ech', 'relay_no_ca', 'relay_alpn', 'relay_no_alpn', 'relay_bypass',
   'idle_timeout', 'shutdown', 'closed',
 ])
@@ -51,7 +53,12 @@ function closeReasonStyle(reason?: string | null) {
   if (reason.includes('relay') || reason.includes('escape')) {
     return { background: 'var(--warning-soft)', color: 'var(--warning)' }
   }
-  if (reason.includes('closed') || reason.includes('timeout') || reason.includes('shutdown')) {
+  if (
+    reason.includes('closed') ||
+    reason.includes('timeout') ||
+    reason.includes('shutdown') ||
+    reason === 'mitm_client_reset'
+  ) {
     return { background: 'var(--sky-soft)', color: 'var(--sky)' }
   }
   return { background: 'var(--teal-soft)', color: 'var(--teal)' }
@@ -59,13 +66,17 @@ function closeReasonStyle(reason?: string | null) {
 
 function connectionState(row: ConnectionRow) {
   if (!row.ended_at) {
+    const label = t('status.active')
     return {
-      label: t('status.active'),
+      label,
+      title: label,
       style: { background: 'var(--teal-soft)', color: 'var(--teal)' },
     }
   }
+  const label = closeReasonLabel(row.close_reason)
   return {
-    label: closeReasonLabel(row.close_reason),
+    label,
+    title: row.error_detail ? `${label}: ${row.error_detail}` : label,
     style: closeReasonStyle(row.close_reason),
   }
 }
@@ -154,7 +165,7 @@ function streamLabel(row: StreamRow) {
           </span>
           <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_up)">{{ connectionBytes(row, row.bytes_up) }}</span>
           <span class="text-right font-mono text-[10px] text-muted" :title="String(row.bytes_down)">{{ connectionBytes(row, row.bytes_down) }}</span>
-          <span class="pill max-w-full truncate font-mono text-[9.5px]" :style="connectionState(row).style" :title="connectionState(row).label">{{ connectionState(row).label }}</span>
+          <span class="pill max-w-full truncate font-mono text-[9.5px]" :style="connectionState(row).style" :title="connectionState(row).title">{{ connectionState(row).label }}</span>
         </div>
         <div
           v-for="row in connectionRows"
@@ -171,7 +182,7 @@ function streamLabel(row: StreamRow) {
             <span class="block truncate font-mono text-[10.5px] text-text" :title="row.sni || row.server_ip || '—'">{{ row.sni || row.server_ip || '—' }}</span>
             <span class="mt-0.5 flex items-center gap-1.5">
               <span class="truncate font-mono text-[9px] text-muted" :title="endpoint(row.client_ip, row.client_port)">{{ row.client_ip }}</span>
-              <span class="pill max-w-full truncate font-mono text-[9px]" :style="connectionState(row).style" :title="connectionState(row).label">{{ connectionState(row).label }}</span>
+              <span class="pill max-w-full truncate font-mono text-[9px]" :style="connectionState(row).style" :title="connectionState(row).title">{{ connectionState(row).label }}</span>
             </span>
           </span>
           <span class="text-right font-mono text-[9.5px] text-muted" :title="String(row.bytes_down)">{{ connectionBytes(row, row.bytes_down) }}</span>

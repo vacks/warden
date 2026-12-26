@@ -126,6 +126,7 @@ export interface ConnectionRow {
   bytes_up: number
   bytes_down: number
   close_reason?: string | null
+  error_detail?: string | null
 }
 
 export interface StreamRow {

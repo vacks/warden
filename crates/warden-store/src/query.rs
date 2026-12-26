@@ -92,6 +92,7 @@ pub struct ConnectionListRow {
     pub bytes_up: i64,
     pub bytes_down: i64,
     pub close_reason: Option<String>,
+    pub error_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -261,7 +262,7 @@ impl Store {
         let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT ts, id, host(client_ip) AS client_ip, client_port,
                     host(server_ip) AS server_ip, server_port, sni, tls_version, alpn,
-                    started_at, ended_at, bytes_up, bytes_down, close_reason
+                    started_at, ended_at, bytes_up, bytes_down, close_reason, error_detail
              FROM connections WHERE 1=1",
         );
         if let Some(host) = host {
@@ -317,6 +318,7 @@ impl Store {
                 bytes_up: row.get("bytes_up"),
                 bytes_down: row.get("bytes_down"),
                 close_reason: row.get("close_reason"),
+                error_detail: row.get("error_detail"),
             })
             .collect();
         let more = items.len() as i64 > limit;

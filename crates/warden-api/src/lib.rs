@@ -1039,6 +1039,7 @@ async fn list_connections(
             "bytes_up": row.bytes_up,
             "bytes_down": row.bytes_down,
             "close_reason": row.close_reason,
+            "error_detail": row.error_detail,
         })).collect::<Vec<_>>(),
         "limit": limit,
         "has_more_older": page.has_more_older,

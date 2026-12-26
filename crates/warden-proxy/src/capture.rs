@@ -9,7 +9,7 @@ use crate::spool::{CaptureSpoolRecord, SpoolHandle};
 
 #[derive(Debug)]
 pub enum CaptureEvent {
-    Connection(NewConnection),
+    Connection(Box<NewConnection>),
     Transaction {
         transaction: Box<NewTransaction>,
         details: Box<NewTransactionDetails>,
@@ -81,7 +81,7 @@ impl CaptureHandle {
             return false;
         };
         let record = match event {
-            CaptureEvent::Connection(connection) => CaptureSpoolRecord::Connection(connection),
+            CaptureEvent::Connection(connection) => CaptureSpoolRecord::Connection(*connection),
             CaptureEvent::Transaction {
                 transaction,
                 details,
@@ -248,7 +248,7 @@ pub fn spawn_writer(
 
 fn push_event(batch: &mut CaptureBatch, event: CaptureEvent) {
     match event {
-        CaptureEvent::Connection(connection) => batch.connections.push(connection),
+        CaptureEvent::Connection(connection) => batch.connections.push(*connection),
         CaptureEvent::Transaction {
             transaction,
             details,

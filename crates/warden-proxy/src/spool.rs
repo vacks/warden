@@ -853,6 +853,50 @@ mod tests {
         }
     }
 
+    #[derive(Serialize)]
+    struct LegacyConnection {
+        ts: chrono::DateTime<Utc>,
+        id: Uuid,
+        client_ip: std::net::IpAddr,
+        client_port: i32,
+        server_ip: Option<std::net::IpAddr>,
+        server_port: Option<i32>,
+        sni: Option<String>,
+        tls_version: Option<String>,
+        alpn: Option<String>,
+        started_at: chrono::DateTime<Utc>,
+        ended_at: Option<chrono::DateTime<Utc>>,
+        bytes_up: i64,
+        bytes_down: i64,
+        close_reason: Option<String>,
+    }
+
+    #[test]
+    fn legacy_connection_payload_decodes_without_error_detail() {
+        let now = Utc::now();
+        let legacy = LegacyConnection {
+            ts: now,
+            id: Uuid::now_v7(),
+            client_ip: "192.0.2.10".parse().unwrap(),
+            client_port: 12345,
+            server_ip: Some("198.51.100.10".parse().unwrap()),
+            server_port: Some(443),
+            sni: Some("example.com".to_string()),
+            tls_version: Some("TLSv1.3".to_string()),
+            alpn: Some("http/1.1".to_string()),
+            started_at: now,
+            ended_at: Some(now),
+            bytes_up: 10,
+            bytes_down: 20,
+            close_reason: Some("mitm_error".to_string()),
+        };
+        let bytes = rmp_serde::to_vec(&legacy).expect("legacy encode");
+        let decoded: NewConnection =
+            rmp_serde::from_slice(&bytes).expect("decode legacy connection payload");
+        assert_eq!(decoded.close_reason.as_deref(), Some("mitm_error"));
+        assert!(decoded.error_detail.is_none());
+    }
+
     #[test]
     fn capture_batch_round_trips() {
         let connection = NewConnection {

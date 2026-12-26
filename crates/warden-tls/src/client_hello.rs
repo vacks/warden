@@ -205,6 +205,7 @@ fn parse_client_hello_body(body: &[u8], consumed: usize) -> Result<ClientHelloIn
         .supported_versions
         .iter()
         .copied()
+        .filter(|version| !is_grease(*version))
         .max()
         .unwrap_or(0x0303);
     info.tls_version = Some(fallback_tls_version(version));
@@ -270,6 +271,13 @@ fn parse_u16_list(data: &[u8], target: &mut Vec<u16>) -> Result<(), ParseError> 
         target.push(u16::from_be_bytes([pair[0], pair[1]]));
     }
     Ok(())
+}
+
+/// RFC 8701 GREASE values look like 0x?a?a where both bytes are identical.
+fn is_grease(version: u16) -> bool {
+    let high = (version >> 8) as u8;
+    let low = (version & 0xff) as u8;
+    high == low && (low & 0x0f) == 0x0a
 }
 
 fn fallback_tls_version(version: u16) -> String {
@@ -408,6 +416,16 @@ mod tests {
         assert_eq!(parsed.alpn, vec!["h2", "http/1.1"]);
         assert_eq!(parsed.tls_version.as_deref(), Some("TLSv1.3"));
         assert!(parsed.accepts_http());
+    }
+
+    #[test]
+    fn grease_versions_are_ignored() {
+        let mut versions = vec![8];
+        versions.extend_from_slice(&[0xba, 0xba, 0x1a, 0x1a, 0x03, 0x04, 0x03, 0x03]);
+        let extensions = ext(43, &versions);
+        let record = hello_with_extensions(&extensions);
+        let parsed = parse_client_hello(&record).expect("parse");
+        assert_eq!(parsed.tls_version.as_deref(), Some("TLSv1.3"));
     }
 
     #[test]

@@ -161,7 +161,7 @@ impl Default for ProxyConfig {
         Self {
             connect_timeout_secs: 10,
             handshake_timeout_secs: 10,
-            header_timeout_secs: 30,
+            header_timeout_secs: 120,
             upstream_timeout_secs: 300,
             response_idle_timeout_secs: 60,
             auto_bypass_tls_failures: false,

@@ -59,7 +59,7 @@ ca_validity_days = 3650
 [proxy]
 connect_timeout_secs = 10
 handshake_timeout_secs = 10
-header_timeout_secs = 30
+header_timeout_secs = 120
 # Total upstream request time, including large uploads.
 upstream_timeout_secs = 300
 # Drop a non-streaming response body that stops producing frames.

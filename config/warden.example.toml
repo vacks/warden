@@ -38,7 +38,7 @@ ca_validity_days = 3650
 [proxy]
 connect_timeout_secs = 10
 handshake_timeout_secs = 10
-header_timeout_secs = 30
+header_timeout_secs = 120
 capture_queue = 4096
 capture_batch = 200
 capture_flush_ms = 250
